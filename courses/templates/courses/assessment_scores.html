@@ -191,7 +191,8 @@
   .chip-serious { background: #ec835a; }
   .chip-critical { background: #d03b3b; }
 
-  .bar-chart { padding: 1.5rem; overflow-x: auto; }
+  /* extra top padding: the hover tooltip sits above the plot and this box clips overflow */
+  .bar-chart { padding: 4.5rem 1.5rem 1.5rem; overflow-x: auto; }
   .bar-chart-inner { min-width: 520px; }
 
   .bar-chart-plot { position: relative; height: clamp(340px, 52vh, 480px); margin-left: 2.4rem; }
