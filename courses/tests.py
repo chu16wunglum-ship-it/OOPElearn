@@ -162,3 +162,53 @@ class RecordedScoreTests(Base):
         row = _build_student_score_row(self.student, [self.course])
         self.assertIsNone(row['pretest_score'])
         self.assertEqual(row['average_score'], 0)
+
+
+class ScoreImportPageTests(Base):
+    def _xlsx(self, rows_pre, rows_post):
+        import io
+        import openpyxl
+        wb = openpyxl.Workbook()
+        for ws, rows in ((wb.active, rows_pre), (wb.create_sheet(), rows_post)):
+            ws.append(['header'])
+            for r in rows:
+                ws.append(r)
+        buf = io.BytesIO()
+        wb.save(buf)
+        return SimpleUploadedFile('scores.xlsx', buf.getvalue(), content_type='application/octet-stream')
+
+    def setUp(self):
+        super().setUp()
+        self.s1 = User.objects.create_user('std01', password='x', role=User.Role.STUDENT, first_name='นาย กขค', last_name='งจฉ')
+        Enrollment.objects.create(student=self.s1, course=self.course)
+
+    def test_import_matches_by_number_and_name(self):
+        self.client.force_login(self.teacher)
+        pre = [[1, 'นาย', 'กขค', 'งจฉ', 12, 7, 6, 10, 10, 7, 8, 48, 80],
+               [2, 'นาย', 'คนอื่น', 'ไม่มีในระบบ', 9, 1, 1, 1, 1, 1, 1, 6, 10]]
+        post = [[1, 'นาย', 'กขค', 'งจฉ', 25, 7, 6, 10, 10, 7, 8, 48, 80]]
+        r = self.client.post(reverse('courses:scores_import'), {'xlsx': self._xlsx(pre, post)})
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.context['result']['updated'], 1)
+        self.assertEqual(len(r.context['result']['skipped']), 1)
+        self.s1.refresh_from_db()
+        self.assertEqual((self.s1.pretest_score, self.s1.final_posttest_score), (12, 25))
+        from courses.models import UnitScore
+        self.assertEqual(list(UnitScore.objects.filter(student=self.s1).values_list('unit', 'score')),
+                         [(1, 7), (2, 6), (3, 10), (4, 10), (5, 7), (6, 8)])
+
+    def test_rejects_out_of_range_and_wrong_file_type(self):
+        self.client.force_login(self.teacher)
+        pre = [[1, 'นาย', 'กขค', 'งจฉ', 99, 7, 6, 10, 10, 7, 8, 48, 80]]
+        r = self.client.post(reverse('courses:scores_import'), {'xlsx': self._xlsx(pre, pre)})
+        self.assertEqual(r.context['result']['updated'], 0)
+        self.s1.refresh_from_db()
+        self.assertIsNone(self.s1.pretest_score)
+        bad = SimpleUploadedFile('scores.csv', b'a,b')
+        r = self.client.post(reverse('courses:scores_import'), {'xlsx': bad})
+        self.assertContains(r, 'กรุณาเลือกไฟล์ .xlsx')
+
+    def test_students_cannot_import(self):
+        self.client.force_login(self.student)
+        self.assertEqual(self.client.get(reverse('courses:scores_import')).status_code, 403)
+        self.assertEqual(self.client.post(reverse('courses:scores_import'), {}).status_code, 403)

@@ -1,0 +1,23 @@
+{% extends 'base.html' %}
+{% block title %}นำเข้าคะแนนจาก Excel{% endblock %}
+{% block content %}
+<div class="mb-3"><a href="{% url 'courses:assessment_scores' %}" class="text-decoration-none small"><i class="bi bi-arrow-left"></i> กลับไปหน้าคะแนนเก็บ</a></div>
+<div class="card p-4" style="max-width:680px;">
+  <h4 class="fw-bold mb-1"><i class="bi bi-file-earmark-spreadsheet text-primary"></i> นำเข้าคะแนนจาก Excel</h4>
+  <p class="text-secondary small mb-3">
+    ชีตที่ 1: คะแนนก่อนเรียน (เต็ม 30) และคะแนนระหว่างเรียนหน่วย 1–6 (เต็ม 10) &middot; ชีตที่ 2: คะแนนหลังเรียน (เต็ม 30)<br>
+    ระบบจับคู่แถวที่ "คนที่" N กับนักเรียน <code>stdNN</code> และ <strong>ชื่อ-นามสกุลต้องตรงกัน</strong> ถึงจะบันทึก (กันบันทึกผิดคน) นำเข้าซ้ำได้ คะแนนเดิมจะถูกแทนที่
+  </p>
+  <form method="post" enctype="multipart/form-data">
+    {% csrf_token %}
+    <input type="file" name="xlsx" accept=".xlsx" class="form-control mb-3" required>
+    <button type="submit" class="btn btn-primary w-100">นำเข้าคะแนน</button>
+  </form>
+  {% if result and result.skipped %}
+  <div class="alert alert-warning mt-3 mb-0">
+    <strong>ข้าม {{ result.skipped|length }} รายการ</strong>
+    <ul class="mb-0 small">{% for line in result.skipped %}<li>{{ line }}</li>{% endfor %}</ul>
+  </div>
+  {% endif %}
+</div>
+{% endblock %}

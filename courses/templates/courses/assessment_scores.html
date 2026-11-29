@@ -287,6 +287,7 @@
 </style>
 
 <p class="scores-intro">ตารางสรุปคะแนนสอบของนักเรียนทุกรายวิชา เลื่อนดูได้ทั้งแนวตั้งและแนวนอน</p>
+<div class="mb-3"><a href="{% url 'courses:scores_import' %}" class="btn btn-outline-primary btn-sm"><i class="bi bi-file-earmark-spreadsheet"></i> นำเข้าคะแนนจาก Excel</a></div>
 
 {% if scores_data %}
 <div class="stats-row">

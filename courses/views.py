@@ -358,6 +358,28 @@ def teacher_charts(request):
     })
 
 
+@teacher_required
+def scores_import(request):
+    from accounts.score_import import ScoreImportError, import_scores
+
+    result = None
+    if request.method == 'POST':
+        upload = request.FILES.get('xlsx')
+        if not upload or not upload.name.lower().endswith('.xlsx'):
+            messages.error(request, 'กรุณาเลือกไฟล์ .xlsx')
+        elif upload.size > 5 * 1024 * 1024:
+            messages.error(request, 'ไฟล์ใหญ่เกินไป (ไม่เกิน 5 MB)')
+        else:
+            try:
+                result = import_scores(upload)
+            except ScoreImportError as exc:
+                messages.error(request, str(exc))
+            else:
+                if result['updated']:
+                    messages.success(request, f'นำเข้าคะแนนสำเร็จ {result["updated"]} คน')
+    return render(request, 'courses/scores_import.html', {'result': result})
+
+
 def _pdf_link_callback(uri, rel):
     if uri.startswith(settings.STATIC_URL):
         path = finders.find(uri.replace(settings.STATIC_URL, '', 1))
