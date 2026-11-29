@@ -197,7 +197,9 @@ def _build_student_score_row(student, courses, order=None):
         if course_posttest:
             attempt = Attempt.objects.filter(student=student, quiz=course_posttest).first()
             # Attempt.score is a 0-100 percentage; the gradebook uses an out-of-10 scale.
-            slots[number - 1] = {'score': round(attempt.score / 10, 1) if attempt else 0, 'course': course}
+            # No attempt yet means "no score" (shown as "-"), not a score of 0.
+            if attempt:
+                slots[number - 1] = {'score': round(attempt.score / 10, 1), 'course': course}
     row['invideo_scores'] = slots
 
     row['pretest_value'] = row['pretest_score'] if row['pretest_score'] is not None else 0

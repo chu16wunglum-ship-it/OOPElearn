@@ -243,3 +243,16 @@ class StudentOrderingTests(Base):
         self.assertIn('z', ordered[2:])
         self.assertEqual(self.client.get(reverse('courses:course_roster', args=[self.course.pk])).status_code, 200)
         self.assertEqual(self.client.get(reverse('courses:course_report', args=[self.course.pk])).status_code, 200)
+
+
+class UnattemptedUnitQuizTests(Base):
+    def test_student_without_attempt_has_no_unit_score_and_is_not_rated(self):
+        from courses.views import _build_student_score_row
+        Quiz.objects.create(lesson=self.lesson, kind='posttest')
+        row = _build_student_score_row(self.student, [self.course])
+        self.assertEqual(row['invideo_scores'], [None] * 6)
+        self.client.force_login(self.teacher)
+        page = self.client.get(reverse('courses:assessment_scores'))
+        self.assertEqual(len(page.context['scores_data']), 1)
+        # the only student has no scores at all -> falls back to listing everyone, with zero averages
+        self.assertEqual(page.context['summary_stats']['columns'][2][1]['avg'], 0)
