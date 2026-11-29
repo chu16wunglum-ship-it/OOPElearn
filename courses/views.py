@@ -246,11 +246,17 @@ def assessment_scores(request):
             'min': round(min(values), 2),
         }
 
-    pretest_col = [row['pretest_score'] for row in scores_data if row['pretest_score'] is not None]
-    posttest_col = [row['posttest_value'] for row in scores_data]
-    invideo_cols = [[row['invideo_values'][i] for row in scores_data] for i in range(6)]
-    total_col = [row['total_score'] for row in scores_data]
-    percent_col = [row['percent_value'] for row in scores_data]
+    # Class statistics only cover students who have at least one recorded score; accounts with no
+    # scores at all (test accounts, newly added students) must not drag the averages down as zeros.
+    rated = [
+        row for row in scores_data
+        if row['pretest_score'] is not None or row['posttest_scores'] or any(row['invideo_scores'])
+    ] or scores_data
+    pretest_col = [row['pretest_score'] for row in rated if row['pretest_score'] is not None]
+    posttest_col = [row['posttest_value'] for row in rated]
+    invideo_cols = [[row['invideo_values'][i] for row in rated] for i in range(6)]
+    total_col = [row['total_score'] for row in rated]
+    percent_col = [row['percent_value'] for row in rated]
 
     column_labels = ['ก่อนเรียน', 'หลังเรียน', '1', '2', '3', '4', '5', '6', 'รวม', 'ร้อยละ']
     columns = [_col_stats(pretest_col), _col_stats(posttest_col)] + [_col_stats(c) for c in invideo_cols] + [
@@ -262,7 +268,7 @@ def assessment_scores(request):
         col['pct'] = round(col['avg'] / full * 100, 1) if col['count'] else 0
 
     summary_stats = {
-        'student_count': len(scores_data),
+        'student_count': len(rated),
         'columns': list(zip(column_labels, columns)),
         'total_col': columns[8],
         'percent_col': columns[9],

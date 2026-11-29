@@ -212,3 +212,21 @@ class ScoreImportPageTests(Base):
         self.client.force_login(self.student)
         self.assertEqual(self.client.get(reverse('courses:scores_import')).status_code, 403)
         self.assertEqual(self.client.post(reverse('courses:scores_import'), {}).status_code, 403)
+
+
+class StatsIgnoreUnscoredTests(Base):
+    def test_unscored_students_do_not_drag_class_stats(self):
+        from courses.models import UnitScore
+        scored = User.objects.create_user('std01', password='x', role=User.Role.STUDENT)
+        scored.pretest_score = 10
+        scored.final_posttest_score = 30
+        scored.save()
+        UnitScore.objects.create(student=scored, unit=1, score=10)
+        Enrollment.objects.create(student=scored, course=self.course)  # self.student is enrolled but unscored
+        self.client.force_login(self.teacher)
+        page = self.client.get(reverse('courses:assessment_scores'))
+        stats = dict(page.context['summary_stats']['columns'])
+        self.assertEqual(page.context['summary_stats']['student_count'], 1)
+        self.assertEqual(stats['หลังเรียน']['avg'], 30)
+        self.assertEqual(stats['1']['avg'], 10)
+        self.assertEqual(len(page.context['scores_data']), 2)  # both students still listed in the table
