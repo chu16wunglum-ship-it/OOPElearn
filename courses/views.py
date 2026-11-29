@@ -20,6 +20,7 @@ from xhtml2pdf import pisa
 
 from accounts.decorators import student_required, teacher_required
 from accounts.models import LoginEvent, User
+from accounts.ordering import order_students
 from exams.models import Attempt, BossBattleResult, Quiz
 from oopelearn.ai import ask_ai
 
@@ -106,7 +107,7 @@ def course_delete(request, pk):
 def course_roster(request, pk):
     course = _get_owned_course(request, pk)
     enrolled_ids = set(course.enrollments.values_list('student_id', flat=True))
-    all_students = User.objects.filter(role=User.Role.STUDENT).order_by('first_name', 'last_name')
+    all_students = order_students(User.objects.filter(role=User.Role.STUDENT))
     if request.method == 'POST':
         selected_ids = set(int(i) for i in request.POST.getlist('student_ids'))
         for student in all_students:
@@ -153,7 +154,7 @@ def _lesson_result_for_student(lesson, student):
 def course_report(request, pk):
     course = _get_owned_course(request, pk)
     lessons = list(course.lessons.all())
-    students = User.objects.filter(enrollments__course=course).order_by('first_name', 'last_name')
+    students = order_students(User.objects.filter(enrollments__course=course))
 
     rows = []
     for student in students:
@@ -222,7 +223,8 @@ def assessment_scores(request):
     courses = _teacher_courses(request.user)
     students = User.objects.filter(
         enrollments__course__in=courses, role=User.Role.STUDENT,
-    ).distinct().order_by('first_name', 'last_name').prefetch_related('unit_scores')
+    ).distinct()
+    students = order_students(students).prefetch_related('unit_scores')
 
     scores_data = [
         _build_student_score_row(student, courses, order=idx)

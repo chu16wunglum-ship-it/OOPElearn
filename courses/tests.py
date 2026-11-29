@@ -230,3 +230,16 @@ class StatsIgnoreUnscoredTests(Base):
         self.assertEqual(stats['หลังเรียน']['avg'], 30)
         self.assertEqual(stats['1']['avg'], 10)
         self.assertEqual(len(page.context['scores_data']), 2)  # both students still listed in the table
+
+
+class StudentOrderingTests(Base):
+    def test_lists_follow_student_code_with_uncoded_last(self):
+        for username, code, first in [('b', '02', 'ก'), ('a', '01', 'ฮ'), ('z', '', 'ก')]:
+            u = User.objects.create_user(username, password='x', role=User.Role.STUDENT, student_code=code, first_name=first)
+            Enrollment.objects.create(student=u, course=self.course)
+        self.client.force_login(self.teacher)
+        ordered = [r['student'].username for r in self.client.get(reverse('courses:assessment_scores')).context['scores_data']]
+        self.assertEqual(ordered[:2], ['a', 'b'])
+        self.assertIn('z', ordered[2:])
+        self.assertEqual(self.client.get(reverse('courses:course_roster', args=[self.course.pk])).status_code, 200)
+        self.assertEqual(self.client.get(reverse('courses:course_report', args=[self.course.pk])).status_code, 200)

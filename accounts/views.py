@@ -12,6 +12,7 @@ from courses.models import Course, Enrollment
 from .decorators import teacher_required
 from .forms import StudentBulkCreateForm, StudentCreateForm, TeacherRegisterForm
 from .models import User
+from .ordering import order_students
 
 
 def register_teacher(request):
@@ -31,7 +32,7 @@ def register_teacher(request):
 
 @teacher_required
 def student_list(request):
-    students = User.objects.filter(created_by=request.user).order_by('first_name', 'last_name')
+    students = order_students(User.objects.filter(created_by=request.user))
     courses = Course.objects.filter(teacher=request.user)
     return render(request, 'accounts/student_list.html', {'students': students, 'courses': courses})
 
