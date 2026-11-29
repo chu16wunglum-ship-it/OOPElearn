@@ -6,7 +6,7 @@ from django.db import models
 class Quiz(models.Model):
     class Kind(models.TextChoices):
         PRETEST = 'pretest', 'แบบทดสอบก่อนเรียน'
-        POSTTEST = 'posttest', 'แบบทดสอบหลังเรียน'
+        POSTTEST = 'posttest', 'แบบทดสอบท้ายหน่วย'
         INVIDEO = 'invideo', 'คำถามระหว่างวิดีโอ'
         RETEST = 'retest', 'แบบทดสอบหลังเรียน'
 

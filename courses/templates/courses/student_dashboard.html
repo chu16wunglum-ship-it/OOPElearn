@@ -24,6 +24,7 @@
       <div class="card-body">
         <h5 class="fw-semibold mb-1">{{ course.title }}</h5>
         <p class="text-secondary small mb-3">{{ course.description|truncatewords:16|default:'' }}</p>
+        {% if course.competency_list %}<details class="small mb-3"><summary class="text-primary"><i class="bi bi-bullseye"></i> สมรรถะรายวิชา</summary><ul class="mb-0 mt-1 ps-3">{% for c in course.competency_list %}<li>{{ c }}</li>{% endfor %}</ul></details>{% endif %}
         <span class="badge badge-soft mb-3"><i class="bi bi-play-btn"></i> {{ course.lesson_count }} บทเรียน</span>
         <div class="list-group list-group-flush">
           {% for lesson in course.lessons.all %}

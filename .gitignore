@@ -12,3 +12,7 @@ media/lesson_videos/
 
 export/
 .DS_Store
+
+# Raw teaching material and student score sheets (private)
+ข้อมูลเพิ่มในเว็บ/
+media/lesson_resources/

@@ -2,21 +2,23 @@ from django import forms
 
 from oopelearn.formutils import BootstrapFormMixin
 
-from .models import Course, Lesson
+from .models import Course, Lesson, LessonResource
 
 
 class CourseForm(BootstrapFormMixin, forms.ModelForm):
     class Meta:
         model = Course
-        fields = ['title', 'description', 'cover_image', 'cover_url']
+        fields = ['title', 'description', 'competency', 'cover_image', 'cover_url']
         labels = {
             'title': 'ชื่อวิชา',
             'description': 'คำอธิบายรายวิชา',
+            'competency': 'สมรรถะรายวิชา',
             'cover_image': 'อัปโหลดรูปปกจากเครื่อง',
             'cover_url': 'หรือใส่ลิงก์รูปปกจากอินเทอร์เน็ต',
         }
         widgets = {
             'description': forms.Textarea(attrs={'rows': 4}),
+            'competency': forms.Textarea(attrs={'rows': 5, 'placeholder': 'เช่น\nอธิบายแนวคิดการเขียนโปรแกรมเชิงวัตถุได้\nเขียนคลาสและอ็อบเจ็กต์เบื้องต้นได้'}),
         }
 
 
@@ -37,4 +39,15 @@ class LessonForm(BootstrapFormMixin, forms.ModelForm):
         widgets = {
             'description': forms.Textarea(attrs={'rows': 3}),
             'content_notes': forms.Textarea(attrs={'rows': 8}),
+        }
+
+
+class LessonResourceForm(BootstrapFormMixin, forms.ModelForm):
+    class Meta:
+        model = LessonResource
+        fields = ['kind', 'title', 'file']
+        labels = {
+            'kind': 'ประเภทเอกสาร',
+            'title': 'ชื่อที่แสดง (ไม่บังคับ)',
+            'file': 'ไฟล์ (PDF, PowerPoint, Word, Excel, ZIP)',
         }

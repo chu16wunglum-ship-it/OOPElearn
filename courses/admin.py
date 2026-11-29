@@ -1,6 +1,6 @@
 from django.contrib import admin
 
-from .models import Course, Enrollment, Lesson, Message, VideoProgress
+from .models import Course, Enrollment, Lesson, LessonResource, Message, UnitScore, VideoProgress
 
 
 class LessonInline(admin.TabularInline):
@@ -32,3 +32,15 @@ class VideoProgressAdmin(admin.ModelAdmin):
 @admin.register(Message)
 class MessageAdmin(admin.ModelAdmin):
     list_display = ('lesson', 'author', 'text', 'created_at')
+
+
+@admin.register(LessonResource)
+class LessonResourceAdmin(admin.ModelAdmin):
+    list_display = ('lesson', 'kind', 'title', 'created_at')
+    list_filter = ('kind',)
+
+
+@admin.register(UnitScore)
+class UnitScoreAdmin(admin.ModelAdmin):
+    list_display = ('student', 'unit', 'score')
+    list_filter = ('unit',)

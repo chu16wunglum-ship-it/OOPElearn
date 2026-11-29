@@ -17,7 +17,7 @@
         { label: 'ก่อนเรียน', data: data.pretest, backgroundColor: seriesColor.pretest },
         { label: 'ดูวิดีโอ', data: data.video, backgroundColor: seriesColor.video },
         { label: 'ระหว่างวิดีโอ', data: data.invideo, backgroundColor: seriesColor.invideo },
-        { label: 'หลังเรียน', data: data.posttest, backgroundColor: seriesColor.posttest },
+        { label: 'ท้ายหน่วย', data: data.posttest, backgroundColor: seriesColor.posttest },
       ].map(function (ds) {
         return Object.assign(ds, { borderRadius: 4, barThickness: 20, borderSkipped: 'bottom' });
       }),

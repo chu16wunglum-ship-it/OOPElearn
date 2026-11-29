@@ -171,3 +171,8 @@ DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 
 # Google Gemini API (free tier) — set GEMINI_API_KEY in a local .env file, never commit it.
 GEMINI_API_KEY = os.environ.get('GEMINI_API_KEY', '')
+
+# Code room (ห้อง Test code): student code is executed by an external Judge0 instance,
+# never on this server. Point JUDGE0_URL at your own instance for production use.
+JUDGE0_URL = os.environ.get('JUDGE0_URL', 'https://ce.judge0.com').rstrip('/')
+JUDGE0_AUTH_TOKEN = os.environ.get('JUDGE0_AUTH_TOKEN', '')

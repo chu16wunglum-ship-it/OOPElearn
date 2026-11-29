@@ -6,15 +6,15 @@ from courses.models import Course, Enrollment
 # (prefix, first_name, last_name)
 STUDENTS = [
     ('นาย', 'กมนทรรศน์', 'พงษ์ประเสริฐ'),
-    ('นาย', 'กฤษฎินันท์', 'กริชไพศาลวงศ์'),
+    ('นาย', 'กฤษตินันท์', 'กริชไพศาลวงศ์'),
     ('นาย', 'กวิน', 'ตะเคียนจันทร์'),
     ('นาย', 'กวิน', 'สินสำอางค์'),
-    ('น.ส.', 'กิติญา', 'รักษจิตต์'),
+    ('น.ส.', 'กิติญา', 'รักษาจิตต์'),
     ('นาย', 'คณิน', 'สินสถิตพงศ์'),
     ('น.ส.', 'จิระพินยา', 'นันทพล'),
     ('น.ส.', 'จิราวดี', 'กิ่งหิรัญ'),
-    ('น.ส.', 'ชลิสา', 'สกุลจันทร์ศรี'),
-    ('นาย', 'ชิษณุพงศ์', 'จุติศรีสุวรรค์'),
+    ('น.ส.', 'ชาลิสา', 'สกุลจันทร์ศรี'),
+    ('นาย', 'ชิษณุพงศ์', 'จุติคีรีสวรรค์'),
     ('น.ส.', 'ญาณิศา', 'ภูทัดฝน'),
     ('นาย', 'ธนวรรธน์', 'รุ่งเจริญชัยศิลป์'),
     ('นาย', 'ธีรโชติ', 'เรืองกัลป์'),
@@ -33,7 +33,7 @@ STUDENTS = [
     ('น.ส.', 'วราภรณ์', 'รอดดี'),
     ('น.ส.', 'วารุณี', 'ชื่นตา'),
     ('น.ส.', 'วิไลรัตน์', 'โตล่ำ'),
-    ('น.ส.', 'ศุภวิชญ์', 'ทองนาค'),
+    ('น.ส.', 'ศุภาพิชญ์', 'ทองนาค'),
     ('น.ส.', 'สุทธีรา', 'ทองมี'),
     ('น.ส.', 'สุภาวดี', 'รุ่งสว่าง'),
     ('นาย', 'อดิศร', 'อินทรนนท์'),
@@ -42,7 +42,7 @@ STUDENTS = [
     ('นาย', 'กฤษณชัย', 'ฟักบุญเลิศ'),
     ('น.ส.', 'กัญญาณัฐ', 'ทุวิลา'),
     ('นาย', 'จิราวุธ', 'ห้องมณี'),
-    ('น.ส.', 'ฉันทิสา', 'ติ่วกระโทก'),
+    ('น.ส.', 'ฉันทิสา', 'ติ๋วกระโทก'),
     ('น.ส.', 'ณัฐชาพัชร์', 'บริบูรณ์'),
     ('นาย', 'ทรงพล', 'บ่อทรัพย์'),
 ]
@@ -102,7 +102,17 @@ class Command(BaseCommand):
                 created_count += 1
                 self.stdout.write(f'Created {username}: {full_first_name} {last_name}')
             else:
-                self.stdout.write(f'{username} already exists, skipping creation.')
+                changed = [
+                    f for f, v in (('first_name', full_first_name), ('last_name', last_name), ('student_code', student_code))
+                    if getattr(student, f) != v
+                ]
+                for f in changed:
+                    setattr(student, f, {'first_name': full_first_name, 'last_name': last_name, 'student_code': student_code}[f])
+                if changed:
+                    student.save(update_fields=changed)
+                    self.stdout.write(f'Updated {username}: {", ".join(changed)}')
+                else:
+                    self.stdout.write(f'{username} already up to date.')
 
             for course in courses:
                 _, enrolled_created = Enrollment.objects.get_or_create(student=student, course=course)

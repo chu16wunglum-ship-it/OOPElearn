@@ -1,0 +1,61 @@
+{% extends 'base.html' %}
+{% load static %}
+{% block title %}กราฟสรุป{% endblock %}
+{% block heading %}<i class="bi bi-bar-chart-line-fill"></i> กราฟสรุป{% endblock %}
+{% block content %}
+<div class="row g-4">
+  <div class="col-lg-7">
+    <div class="card p-4 h-100">
+      <h6 class="fw-bold mb-1"><i class="bi bi-bar-chart text-primary"></i> คะแนนเฉลี่ยก่อน-หลังเรียน รายหน่วย</h6>
+      <p class="text-secondary small">เฉลี่ยจากนักเรียนทุกคนที่ส่งแบบทดสอบแล้ว (เปอร์เซ็นต์)</p>
+      <div style="position:relative;height:300px;"><canvas id="score-chart" role="img" aria-label="กราฟแท่งเปรียบเทียบคะแนนเฉลี่ยก่อนเรียนและหลังเรียนของแต่ละหน่วย"></canvas></div>
+    </div>
+  </div>
+  <div class="col-lg-5">
+    <div class="card p-4 h-100">
+      <h6 class="fw-bold mb-3">ตารางสรุป</h6>
+      <div class="table-responsive">
+        <table class="table table-sm align-middle mb-0">
+          <thead><tr><th>หน่วย</th><th class="text-end">ก่อน</th><th class="text-end">หลัง</th><th class="text-end">พัฒนา</th></tr></thead>
+          <tbody>
+          {% for r in unit_rows %}
+            <tr>
+              <td>{{ r.label }}</td>
+              <td class="text-end">{{ r.pre|default_if_none:'-' }}</td>
+              <td class="text-end">{{ r.post|default_if_none:'-' }}</td>
+              <td class="text-end {% if r.gain and r.gain > 0 %}text-success{% elif r.gain and r.gain < 0 %}text-danger{% endif %}">{% if r.gain is not None %}{% if r.gain > 0 %}+{% endif %}{{ r.gain }}{% else %}-{% endif %}</td>
+            </tr>
+          {% empty %}
+            <tr><td colspan="4" class="text-secondary">ยังไม่มีรายวิชา</td></tr>
+          {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <div class="col-lg-8">
+    <div class="card p-4 h-100">
+      <h6 class="fw-bold mb-1"><i class="bi bi-activity text-primary"></i> การเข้าใช้งานระบบ 30 วันล่าสุด</h6>
+      <p class="text-secondary small">รวม {{ login_total_30d }} ครั้ง &middot; ข้อมูลเริ่มสะสมตั้งแต่เปิดใช้ฟีเจอร์นี้</p>
+      <div style="position:relative;height:280px;"><canvas id="login-chart" role="img" aria-label="กราฟเส้นจำนวนครั้งและจำนวนนักเรียนที่เข้าใช้งานระบบรายวัน"></canvas></div>
+    </div>
+  </div>
+  <div class="col-lg-4">
+    <div class="card p-4 h-100">
+      <h6 class="fw-bold mb-1">นักเรียนที่เข้าใช้งานมากสุด</h6>
+      <p class="text-secondary small">ยังไม่เคยเข้าใช้: {{ never_logged_in }} จาก {{ student_total }} คน</p>
+      <ol class="mb-0 ps-3 small">
+        {% for u in usage_rows %}
+        <li class="d-flex justify-content-between"><span>{{ u.first_name }} {{ u.last_name|default:u.username }}</span><strong>{{ u.login_count }}</strong></li>
+        {% empty %}<li class="text-secondary list-unstyled">ยังไม่มีนักเรียน</li>{% endfor %}
+      </ol>
+    </div>
+  </div>
+</div>
+
+{{ score_chart|json_script:"score-chart-data" }}
+{{ login_chart|json_script:"login-chart-data" }}
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+<script src="{% static 'js/teacher-charts.js' %}" defer></script>
+{% endblock %}

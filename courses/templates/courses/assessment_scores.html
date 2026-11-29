@@ -349,21 +349,21 @@
         </div>
         <div class="bar-chart-bars">
           {% for label, col in summary_stats.columns %}
-            {% if forloop.counter <= 7 %}
+            {% if forloop.counter <= 8 %}
               <div class="bar-col" tabindex="0">
                 <div class="bar-tooltip">
-                  <strong>{{ col.avg|floatformat:1 }}%</strong>
-                  <span>{% if forloop.first %}คะแนนสอบหลังเรียน{% else %}หน่วยที่ {{ label }}{% endif %}</span>
+                  <strong>{{ col.pct|floatformat:1 }}%</strong>
+                  <span>{% if forloop.first %}คะแนนสอบก่อนเรียน{% elif forloop.counter == 2 %}คะแนนสอบหลังเรียน{% else %}หน่วยที่ {{ label }}{% endif %}</span>
                 </div>
-                <span class="bar-value">{{ col.avg|floatformat:0 }}%</span>
-                {% if col.avg >= 80 %}
-                  <div class="bar-fill bar-good" style="height: {{ col.avg }}%;"></div>
-                {% elif col.avg >= 60 %}
-                  <div class="bar-fill bar-warning" style="height: {{ col.avg }}%;"></div>
-                {% elif col.avg >= 40 %}
-                  <div class="bar-fill bar-serious" style="height: {{ col.avg }}%;"></div>
+                <span class="bar-value">{{ col.pct|floatformat:0 }}%</span>
+                {% if col.pct >= 80 %}
+                  <div class="bar-fill bar-good" style="height: {{ col.pct }}%;"></div>
+                {% elif col.pct >= 60 %}
+                  <div class="bar-fill bar-warning" style="height: {{ col.pct }}%;"></div>
+                {% elif col.pct >= 40 %}
+                  <div class="bar-fill bar-serious" style="height: {{ col.pct }}%;"></div>
                 {% else %}
-                  <div class="bar-fill bar-critical" style="height: {{ col.avg }}%;"></div>
+                  <div class="bar-fill bar-critical" style="height: {{ col.pct }}%;"></div>
                 {% endif %}
               </div>
             {% endif %}
@@ -372,8 +372,8 @@
       </div>
       <div class="bar-chart-axis-labels">
         {% for label, col in summary_stats.columns %}
-          {% if forloop.counter <= 7 %}
-            <span>{% if forloop.first %}หลังเรียน{% else %}{{ label }}{% endif %}</span>
+          {% if forloop.counter <= 8 %}
+            <span>{% if forloop.first %}ก่อนเรียน{% elif forloop.counter == 2 %}หลังเรียน{% else %}{{ label }}{% endif %}</span>
           {% endif %}
         {% endfor %}
       </div>
@@ -405,35 +405,35 @@
           <th>คะแนนรวมทั้งสิ้น</th>
           {% for label, col in summary_stats.columns %}
             {% if forloop.last %}<td>{{ col.total|floatformat:0 }}</td>
-            {% elif forloop.counter == 8 %}<td class="col-total">{{ col.total|floatformat:0 }}</td>
+            {% elif forloop.counter == 9 %}<td class="col-total">{{ col.total|floatformat:0 }}</td>
             {% else %}<td>{{ col.total|floatformat:0 }}</td>{% endif %}
           {% endfor %}
         </tr>
         <tr>
           <th>คะแนนเฉลี่ย</th>
           {% for label, col in summary_stats.columns %}
-            {% if forloop.counter >= 8 %}<td class="col-total">{{ col.avg|floatformat:2 }}{% if forloop.last %}%{% endif %}</td>
+            {% if forloop.counter >= 9 %}<td class="col-total">{{ col.avg|floatformat:2 }}{% if forloop.last %}%{% endif %}</td>
             {% else %}<td>{{ col.avg|floatformat:2 }}</td>{% endif %}
           {% endfor %}
         </tr>
         <tr>
           <th>ส่วนเบี่ยงเบนมาตรฐาน (S.D.)</th>
           {% for label, col in summary_stats.columns %}
-            {% if forloop.counter == 8 %}<td class="col-total">{{ col.std|floatformat:2 }}</td>
+            {% if forloop.counter == 9 %}<td class="col-total">{{ col.std|floatformat:2 }}</td>
             {% else %}<td>{{ col.std|floatformat:2 }}</td>{% endif %}
           {% endfor %}
         </tr>
         <tr>
           <th>คะแนนสูงสุด</th>
           {% for label, col in summary_stats.columns %}
-            {% if forloop.counter >= 8 %}<td class="col-total">{{ col.max|floatformat:0 }}{% if forloop.last %}%{% endif %}</td>
+            {% if forloop.counter >= 9 %}<td class="col-total">{{ col.max|floatformat:0 }}{% if forloop.last %}%{% endif %}</td>
             {% else %}<td>{{ col.max|floatformat:0 }}</td>{% endif %}
           {% endfor %}
         </tr>
         <tr>
           <th>คะแนนต่ำสุด</th>
           {% for label, col in summary_stats.columns %}
-            {% if forloop.counter >= 8 %}<td class="col-total">{{ col.min|floatformat:0 }}{% if forloop.last %}%{% endif %}</td>
+            {% if forloop.counter >= 9 %}<td class="col-total">{{ col.min|floatformat:0 }}{% if forloop.last %}%{% endif %}</td>
             {% else %}<td>{{ col.min|floatformat:0 }}</td>{% endif %}
           {% endfor %}
         </tr>
@@ -459,6 +459,7 @@
         <tr>
           <th class="col-order" rowspan="2" style="width: 4.5rem;">รหัสนักศึกษา</th>
           <th class="col-name" rowspan="2" style="width: 11rem; text-align: left;">ชื่อ - นามสกุล</th>
+          <th rowspan="2">คะแนนสอบก่อนเรียน<span class="sub">(30)</span></th>
           <th rowspan="2">คะแนนสอบหลังเรียน<span class="sub">(30)</span></th>
           <th colspan="6">คะแนนสอบระหว่างเรียน หน่วยที่</th>
           <th rowspan="2">รวม<span class="sub">(60)</span></th>
@@ -481,13 +482,25 @@
             </a>
           </td>
           <td>
+            {% if row.pretest_score is not None %}
+              {% widthratio row.pretest_score 30 100 as pre_pct %}
+              {% if pre_pct|add:0 >= 80 %}<span class="score-pill score-excellent">{{ row.pretest_score|floatformat:0 }}</span>
+              {% elif pre_pct|add:0 >= 60 %}<span class="score-pill score-high">{{ row.pretest_score|floatformat:0 }}</span>
+              {% elif pre_pct|add:0 >= 40 %}<span class="score-pill score-medium">{{ row.pretest_score|floatformat:0 }}</span>
+              {% else %}<span class="score-pill score-low">{{ row.pretest_score|floatformat:0 }}</span>{% endif %}
+            {% else %}
+              <span class="score-pill score-missing">-</span>
+            {% endif %}
+          </td>
+          <td>
             {% if row.posttest_scores %}
               {% with posttest=row.posttest_scores|first %}
-                {% if posttest.score >= 80 %}
+                {% widthratio posttest.score 30 100 as post_pct %}
+                {% if post_pct|add:0 >= 80 %}
                   <span class="score-pill score-excellent">{{ posttest.score|floatformat:0 }}</span>
-                {% elif posttest.score >= 60 %}
+                {% elif post_pct|add:0 >= 60 %}
                   <span class="score-pill score-high">{{ posttest.score|floatformat:0 }}</span>
-                {% elif posttest.score >= 40 %}
+                {% elif post_pct|add:0 >= 40 %}
                   <span class="score-pill score-medium">{{ posttest.score|floatformat:0 }}</span>
                 {% else %}
                   <span class="score-pill score-low">{{ posttest.score|floatformat:0 }}</span>
@@ -501,11 +514,12 @@
             {% with invideo=row.invideo_scores|get_index:forloop.counter0 %}
               <td>
                 {% if invideo %}
-                  {% if invideo.score >= 80 %}
+                  {% widthratio invideo.score 10 100 as unit_pct %}
+                  {% if unit_pct|add:0 >= 80 %}
                     <span class="score-pill score-excellent">{{ invideo.score|floatformat:0 }}</span>
-                  {% elif invideo.score >= 60 %}
+                  {% elif unit_pct|add:0 >= 60 %}
                     <span class="score-pill score-high">{{ invideo.score|floatformat:0 }}</span>
-                  {% elif invideo.score >= 40 %}
+                  {% elif unit_pct|add:0 >= 40 %}
                     <span class="score-pill score-medium">{{ invideo.score|floatformat:0 }}</span>
                   {% else %}
                     <span class="score-pill score-low">{{ invideo.score|floatformat:0 }}</span>

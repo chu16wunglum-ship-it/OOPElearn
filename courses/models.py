@@ -30,7 +30,8 @@ class Course(models.Model):
         related_name='courses', limit_choices_to={'role': 'teacher'},
     )
     title = models.CharField(max_length=200, default='การเขียนโปรแกรมเชิงวัตถุเบื้องต้น')
-    description = models.TextField(blank=True)
+    description = models.TextField(blank=True, help_text='คำอธิบายรายวิชา')
+    competency = models.TextField('สมรรถะรายวิชา', blank=True, help_text='สมรรถะ/ผลลัพธ์การเรียนรู้ที่คาดหวังของรายวิชา (หนึ่งข้อต่อหนึ่งบรรทัด)')
     cover_image = models.ImageField(upload_to='course_covers/', blank=True, null=True, help_text='อัปโหลดรูปปกจากเครื่อง (ไม่บังคับ)')
     cover_url = models.URLField(blank=True, help_text='หรือใส่ลิงก์รูปปกจากอินเทอร์เน็ต (ไม่บังคับ)')
     created_at = models.DateTimeField(auto_now_add=True)
@@ -54,6 +55,10 @@ class Course(models.Model):
     def unit_number(self):
         match = UNIT_NUMBER_RE.search(self.title)
         return int(match.group(1)) if match else None
+
+    @property
+    def competency_list(self):
+        return [line.strip(' -•\t') for line in self.competency.splitlines() if line.strip(' -•\t')]
 
     @property
     def lesson_count(self):
@@ -173,3 +178,66 @@ class Message(models.Model):
 
     def __str__(self):
         return f'{self.author} @ {self.lesson}: {self.text[:40]}'
+
+
+class LessonResource(models.Model):
+    class Kind(models.TextChoices):
+        DOCUMENT = 'document', 'เอกสารประจำบทเรียน'
+        CONTENT = 'content', 'ใบเนื้อหา'
+        SLIDES = 'slides', 'PPT ประจำบท'
+        EXERCISE = 'exercise', 'แบบฝึกหัด'
+        ACTIVITY = 'activity', 'ใบกิจกรรม'
+
+    ICONS = {
+        'document': 'bi-file-earmark-text',
+        'content': 'bi-journal-text',
+        'slides': 'bi-file-earmark-slides',
+        'exercise': 'bi-pencil-square',
+        'activity': 'bi-puzzle',
+    }
+
+    lesson = models.ForeignKey(Lesson, on_delete=models.CASCADE, related_name='resources')
+    kind = models.CharField('ประเภท', max_length=10, choices=Kind.choices)
+    title = models.CharField('ชื่อไฟล์ที่แสดง', max_length=200, blank=True)
+    file = models.FileField(
+        'ไฟล์', upload_to='lesson_resources/',
+        validators=[FileExtensionValidator(allowed_extensions=['pdf', 'ppt', 'pptx', 'doc', 'docx', 'xls', 'xlsx', 'zip'])],
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['kind', 'created_at']
+
+    def __str__(self):
+        return f'{self.lesson.title} - {self.get_kind_display()}'
+
+    @property
+    def display_title(self):
+        return self.title or self.file.name.rsplit('/', 1)[-1]
+
+    @property
+    def icon(self):
+        return self.ICONS.get(self.kind, 'bi-file-earmark')
+
+    @property
+    def extension(self):
+        return self.file.name.rsplit('.', 1)[-1].lower() if self.file else ''
+
+
+class UnitScore(models.Model):
+    """Recorded in-course ("ระหว่างเรียน") score for one unit, out of 10.
+
+    Stored directly (e.g. imported from the gradebook) rather than derived from quiz attempts.
+    """
+    student = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='unit_scores',
+    )
+    unit = models.PositiveSmallIntegerField('หน่วยที่')
+    score = models.FloatField('คะแนน (เต็ม 10)')
+
+    class Meta:
+        unique_together = ('student', 'unit')
+        ordering = ['student', 'unit']
+
+    def __str__(self):
+        return f'{self.student} หน่วยที่ {self.unit}: {self.score}'

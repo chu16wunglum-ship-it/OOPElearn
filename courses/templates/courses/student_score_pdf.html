@@ -94,6 +94,11 @@
       <th>คะแนนเต็ม</th>
     </tr>
     <tr>
+      <td class="label">คะแนนสอบก่อนเรียน</td>
+      <td>{% if row.pretest_score is not None %}{{ row.pretest_score|floatformat:0 }}{% else %}-{% endif %}</td>
+      <td>30</td>
+    </tr>
+    <tr>
       <td class="label">คะแนนสอบหลังเรียน</td>
       <td>{{ row.posttest_value|default:'-' }}</td>
       <td>30</td>

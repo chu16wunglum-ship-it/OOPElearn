@@ -67,3 +67,56 @@ def parse_pretest_bank(path):
     finalize()
 
     return bank
+
+
+# ---------------------------------------------------------------------------
+# Per-unit post-test question files (no answer key inside the .docx)
+# ---------------------------------------------------------------------------
+_POST_Q_RE = re.compile(r'^(?:ข้อ\s*(\d+)\s*[\.:]?|(\d+)\s*[\.:])\s*(.*)$')
+_POST_CHOICE_RE = re.compile(r'^([กขคง])\s*[\.\)]\s*(.*)$')
+_POST_LETTER_RE = re.compile(r'^[กขคง]$')
+
+
+def parse_posttest_questions(path):
+    """Parse a single-unit post-test .docx into [{'num', 'text', 'choices': [str x4]}].
+
+    Handles the layouts found in the unit files: "1. text" / "ข้อ 1: text" questions, choices as
+    "ก. text" paragraphs, a bare letter paragraph followed by its text, and a question whose first
+    choice is glued onto the same paragraph. Stops at the "แบบฝึกหัด" (exercise) section.
+    """
+    questions, current, expect, pending = [], None, 1, False
+    for p in _paragraph_texts(path):
+        if not p:
+            continue
+        if p.startswith('แบบฝึกหัด'):
+            break
+        m = _POST_Q_RE.match(p)
+        if m and not pending and int(m.group(1) or m.group(2)) == expect:
+            if current:
+                questions.append(current)
+            text = m.group(3).strip()
+            current = {'num': expect, 'text': text, 'choices': []}
+            expect += 1
+            glued = re.split(r'(?<=\S)ก\.\s+', text, maxsplit=1)
+            if len(glued) == 2:
+                current['text'], first_choice = glued[0].strip(), glued[1].strip()
+                current['choices'].append(first_choice)
+            continue
+        if current is None:
+            continue
+        if pending:
+            current['choices'].append(p)
+            pending = False
+            continue
+        if _POST_LETTER_RE.match(p):
+            pending = True
+            continue
+        c = _POST_CHOICE_RE.match(p)
+        if c and len(current['choices']) < 4:
+            current['choices'].append(c.group(2).strip())
+            continue
+        if not current['choices']:
+            current['text'] += ' ' + p
+    if current:
+        questions.append(current)
+    return questions

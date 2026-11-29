@@ -1,3 +1,4 @@
+from datetime import timedelta
 import io
 import json
 from urllib.parse import quote
@@ -8,6 +9,8 @@ from django.contrib.auth.decorators import login_required
 from django.contrib.staticfiles import finders
 from django.core.exceptions import PermissionDenied
 from django.db import models
+from django.db.models import Avg, Count
+from django.db.models.functions import TruncDate
 from django.http import HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.template.loader import render_to_string
@@ -16,12 +19,12 @@ from django.views.decorators.http import require_POST
 from xhtml2pdf import pisa
 
 from accounts.decorators import student_required, teacher_required
-from accounts.models import User
+from accounts.models import LoginEvent, User
 from exams.models import Attempt, BossBattleResult, Quiz
 from oopelearn.ai import ask_ai
 
-from .forms import CourseForm, LessonForm
-from .models import Course, Enrollment, Lesson, Message, VideoProgress
+from .forms import CourseForm, LessonForm, LessonResourceForm
+from .models import Course, Enrollment, Lesson, LessonResource, Message, UnitScore, VideoProgress
 
 
 @login_required
@@ -166,15 +169,24 @@ def _build_student_score_row(student, courses, order=None):
     row = {
         'order': order,
         'student': student,
+        'pretest_score': student.pretest_score,
         'posttest_scores': (
             [{'score': student.final_posttest_score}]
             if student.final_posttest_score is not None else []
         ),
-        'invideo_scores': [],
     }
 
-    # One unit score per course: that course's posttest quiz (out of 10 each)
+    # In-course score per unit (out of 10): a recorded UnitScore wins, otherwise fall back to the
+    # unit's posttest quiz attempt. Slots are indexed by unit number (1-6).
+    recorded = {u.unit: u.score for u in student.unit_scores.all()}
+    slots = [None] * 6
     for course in courses:
+        number = course.unit_number
+        if not number or not 1 <= number <= 6:
+            continue
+        if number in recorded:
+            slots[number - 1] = {'score': recorded[number], 'course': course}
+            continue
         course_posttest = None
         for lesson in course.lessons.all().order_by('order'):
             pq = lesson.quizzes.filter(kind='posttest').first()
@@ -183,21 +195,17 @@ def _build_student_score_row(student, courses, order=None):
                 break
         if course_posttest:
             attempt = Attempt.objects.filter(student=student, quiz=course_posttest).first()
-            # Attempt.score is stored as a 0-100 percentage (shared with other pages);
-            # convert back to the gradebook's out-of-10 scale for display here.
-            score = round(attempt.score / 10, 1) if attempt else 0
-            row['invideo_scores'].append({'score': score, 'course': course})
+            # Attempt.score is a 0-100 percentage; the gradebook uses an out-of-10 scale.
+            slots[number - 1] = {'score': round(attempt.score / 10, 1) if attempt else 0, 'course': course}
+    row['invideo_scores'] = slots
 
-    # Normalize fixed-width values for column stats (always 1 posttest + 6 unit slots)
+    row['pretest_value'] = row['pretest_score'] if row['pretest_score'] is not None else 0
     row['posttest_value'] = row['posttest_scores'][0]['score'] if row['posttest_scores'] else 0
-    row['invideo_values'] = [
-        row['invideo_scores'][i]['score'] if i < len(row['invideo_scores']) else 0
-        for i in range(6)
-    ]
+    row['invideo_values'] = [slot['score'] if slot else 0 for slot in slots]
 
-    # "รวม" / "ร้อยละ" are the in-video units only (max 60), matching the school's gradebook convention
+    # "รวม" / "ร้อยละ" are the in-course units only (max 60), matching the school's gradebook convention
     row['total_score'] = sum(row['invideo_values'])
-    row['average_score'] = round(row['total_score'] / 60 * 100, 1) if row['invideo_scores'] else 0
+    row['average_score'] = round(row['total_score'] / 60 * 100, 1) if any(slots) else 0
     row['percent_value'] = row['average_score']
     return row
 
@@ -214,7 +222,7 @@ def assessment_scores(request):
     courses = _teacher_courses(request.user)
     students = User.objects.filter(
         enrollments__course__in=courses, role=User.Role.STUDENT,
-    ).distinct().order_by('first_name', 'last_name')
+    ).distinct().order_by('first_name', 'last_name').prefetch_related('unit_scores')
 
     scores_data = [
         _build_student_score_row(student, courses, order=idx)
@@ -238,27 +246,115 @@ def assessment_scores(request):
             'min': round(min(values), 2),
         }
 
+    pretest_col = [row['pretest_score'] for row in scores_data if row['pretest_score'] is not None]
     posttest_col = [row['posttest_value'] for row in scores_data]
     invideo_cols = [[row['invideo_values'][i] for row in scores_data] for i in range(6)]
     total_col = [row['total_score'] for row in scores_data]
     percent_col = [row['percent_value'] for row in scores_data]
 
-    column_labels = ['หลังเรียน', '1', '2', '3', '4', '5', '6', 'รวม', 'ร้อยละ']
-    columns = [_col_stats(posttest_col)] + [_col_stats(c) for c in invideo_cols] + [
+    column_labels = ['ก่อนเรียน', 'หลังเรียน', '1', '2', '3', '4', '5', '6', 'รวม', 'ร้อยละ']
+    columns = [_col_stats(pretest_col), _col_stats(posttest_col)] + [_col_stats(c) for c in invideo_cols] + [
         _col_stats(total_col), _col_stats(percent_col),
     ]
+
+    column_max = [30, 30, 10, 10, 10, 10, 10, 10, 60, 100]
+    for col, full in zip(columns, column_max):
+        col['pct'] = round(col['avg'] / full * 100, 1) if col['count'] else 0
 
     summary_stats = {
         'student_count': len(scores_data),
         'columns': list(zip(column_labels, columns)),
-        'total_col': columns[7],
-        'percent_col': columns[8],
+        'total_col': columns[8],
+        'percent_col': columns[9],
     }
 
     return render(request, 'courses/assessment_scores.html', {
         'scores_data': scores_data,
         'courses': courses,
         'summary_stats': summary_stats,
+    })
+
+
+@teacher_required
+def teacher_charts(request):
+    courses = _teacher_courses(request.user)
+    students = User.objects.filter(
+        enrollments__course__in=courses, role=User.Role.STUDENT,
+    ).distinct()
+
+    # --- Pre/post average per unit (post = posttest, falling back to retest) ---
+    unit_labels, pre_avg, post_avg, unit_rows = [], [], [], []
+    for course in courses:
+        base = Attempt.objects.filter(
+            quiz__lesson__course=course, student__in=students, submitted_at__isnull=False,
+        )
+        pre = base.filter(quiz__kind=Quiz.Kind.PRETEST).aggregate(a=Avg('score'), n=Count('id'))
+        post = base.filter(quiz__kind__in=[Quiz.Kind.POSTTEST, Quiz.Kind.RETEST]).aggregate(a=Avg('score'), n=Count('id'))
+        label = f'หน่วยที่ {course.unit_number}' if course.unit_number else course.title[:20]
+        pre_v = round(pre['a'], 1) if pre['a'] is not None else None
+        post_v = round(post['a'], 1) if post['a'] is not None else None
+        unit_labels.append(label)
+        pre_avg.append(pre_v)
+        post_avg.append(post_v)
+        unit_rows.append({
+            'course': course, 'label': label, 'pre': pre_v, 'post': post_v,
+            'pre_n': pre['n'], 'post_n': post['n'],
+            'gain': round(post_v - pre_v, 1) if pre_v is not None and post_v is not None else None,
+        })
+
+    # --- Whole-course totals (recorded pre/post scores out of 30, in-course units out of 10) ---
+    pre_all = students.filter(pretest_score__isnull=False).aggregate(a=Avg('pretest_score'))['a']
+    post_all = students.filter(final_posttest_score__isnull=False).aggregate(a=Avg('final_posttest_score'))['a']
+    unit_avg = {
+        row['unit']: row['a'] for row in
+        UnitScore.objects.filter(student__in=students).values('unit').annotate(a=Avg('score'))
+    }
+    during = [
+        round(unit_avg[c.unit_number] * 10, 1) if c.unit_number in unit_avg else None for c in courses
+    ]
+    if pre_all is not None or post_all is not None:
+        pre_v = round(pre_all / 30 * 100, 1) if pre_all is not None else None
+        post_v = round(post_all / 30 * 100, 1) if post_all is not None else None
+        unit_labels.append('ทั้งรายวิชา (เต็ม 30)')
+        pre_avg.append(pre_v)
+        post_avg.append(post_v)
+        during.append(None)
+        unit_rows.append({
+            'course': None, 'label': 'ทั้งรายวิชา (เต็ม 30)', 'pre': pre_v, 'post': post_v,
+            'pre_n': students.filter(pretest_score__isnull=False).count(),
+            'post_n': students.filter(final_posttest_score__isnull=False).count(),
+            'gain': round(post_v - pre_v, 1) if pre_v is not None and post_v is not None else None,
+        })
+
+    # --- Login usage: unique students per day over the last 30 days ---
+    today = timezone.localdate()
+    days = [today - timezone.timedelta(days=i) for i in range(29, -1, -1)]
+    since = timezone.now() - timezone.timedelta(days=30)
+    events = LoginEvent.objects.filter(user__in=students, logged_in_at__gte=since)
+    per_day = {
+        row['day']: row for row in events.annotate(
+            day=TruncDate('logged_in_at', tzinfo=timezone.get_current_timezone()),
+        ).values('day').annotate(logins=Count('id'), users=Count('user', distinct=True))
+    }
+    login_chart = {
+        'labels': [d.strftime('%d/%m') for d in days],
+        'logins': [per_day[d]['logins'] if d in per_day else 0 for d in days],
+        'users': [per_day[d]['users'] if d in per_day else 0 for d in days],
+    }
+
+    usage_rows = list(
+        students.annotate(login_count=Count('login_events')).order_by('-login_count', 'first_name')
+    )
+    never_logged_in = sum(1 for u in usage_rows if u.login_count == 0)
+
+    return render(request, 'courses/teacher_charts.html', {
+        'score_chart': {'labels': unit_labels, 'pre': pre_avg, 'post': post_avg, 'during': during},
+        'login_chart': login_chart,
+        'unit_rows': unit_rows,
+        'usage_rows': usage_rows[:15],
+        'student_total': len(usage_rows),
+        'never_logged_in': never_logged_in,
+        'login_total_30d': events.count(),
     })
 
 
@@ -502,8 +598,10 @@ def lesson_detail(request, pk):
                 })
 
     board_messages = lesson.messages.select_related('author')
+    resources = list(lesson.resources.all())
 
     return render(request, 'courses/lesson_detail.html', {
+        'resources': resources,
         'lesson': lesson, 'course': course,
         'is_teacher_owner': is_teacher_owner, 'is_enrolled_student': is_enrolled_student,
         'pretest_quiz': pretest_quiz, 'posttest_quiz': posttest_quiz, 'invideo_quiz': invideo_quiz,
@@ -512,6 +610,36 @@ def lesson_detail(request, pk):
         'progress': progress, 'video_locked': video_locked, 'posttest_locked': posttest_locked,
         'invideo_questions': invideo_questions, 'board_messages': board_messages,
     })
+
+
+@teacher_required
+def lesson_resources(request, pk):
+    lesson = _get_owned_lesson(request, pk)
+    if request.method == 'POST':
+        form = LessonResourceForm(request.POST, request.FILES)
+        if form.is_valid():
+            resource = form.save(commit=False)
+            resource.lesson = lesson
+            resource.save()
+            messages.success(request, f'เพิ่ม{resource.get_kind_display()}แล้ว')
+            return redirect('courses:lesson_resources', pk=lesson.pk)
+    else:
+        form = LessonResourceForm()
+    return render(request, 'courses/lesson_resources.html', {
+        'lesson': lesson, 'course': lesson.course, 'form': form,
+        'resources': lesson.resources.all(),
+    })
+
+
+@teacher_required
+@require_POST
+def lesson_resource_delete(request, pk):
+    resource = get_object_or_404(LessonResource, pk=pk, lesson__course__teacher=request.user)
+    lesson_pk = resource.lesson_id
+    resource.file.delete(save=False)
+    resource.delete()
+    messages.success(request, 'ลบเอกสารแล้ว')
+    return redirect('courses:lesson_resources', pk=lesson_pk)
 
 
 def _serialize_message(message):
@@ -608,3 +736,77 @@ def lesson_ai_ask(request, pk):
     if not ok:
         return JsonResponse({'error': text}, status=502)
     return JsonResponse({'answer': text})
+
+
+CODE_LANGUAGES = {
+    'java': {'id': 62, 'label': 'Java', 'filename': 'Main.java', 'starter': (
+        'public class Main {\n'
+        '    public static void main(String[] args) {\n'
+        '        System.out.println("Hello, OOP!");\n'
+        '    }\n'
+        '}\n'
+    )},
+    'python': {'id': 71, 'label': 'Python', 'filename': 'main.py', 'starter': (
+        'class Student:\n'
+        '    def __init__(self, name):\n'
+        '        self.name = name\n'
+        '\n'
+        '    def greet(self):\n'
+        '        return f"Hello, {self.name}!"\n'
+        '\n'
+        'print(Student("OOP").greet())\n'
+    )},
+}
+MAX_CODE_CHARS = 20000
+MAX_STDIN_CHARS = 5000
+
+
+@student_required
+def code_room(request):
+    return render(request, 'courses/code_room.html', {
+        'languages': {key: {'label': v['label'], 'starter': v['starter']} for key, v in CODE_LANGUAGES.items()},
+    })
+
+
+@student_required
+@require_POST
+def code_run(request):
+    import requests
+
+    try:
+        payload = json.loads(request.body or b'{}')
+    except ValueError:
+        return JsonResponse({'error': 'รูปแบบข้อมูลไม่ถูกต้อง'}, status=400)
+
+    language = CODE_LANGUAGES.get(payload.get('language'))
+    code = payload.get('code') or ''
+    stdin = payload.get('stdin') or ''
+    if not language:
+        return JsonResponse({'error': 'ภาษาไม่ถูกต้อง'}, status=400)
+    if not code.strip():
+        return JsonResponse({'error': 'กรุณาเขียนโค้ดก่อนกดรัน'}, status=400)
+    if len(code) > MAX_CODE_CHARS or len(stdin) > MAX_STDIN_CHARS:
+        return JsonResponse({'error': 'โค้ดหรืออินพุตยาวเกินกำหนด'}, status=400)
+
+    headers = {'Content-Type': 'application/json'}
+    if settings.JUDGE0_AUTH_TOKEN:
+        headers['X-Auth-Token'] = settings.JUDGE0_AUTH_TOKEN
+    try:
+        resp = requests.post(
+            f'{settings.JUDGE0_URL}/submissions?base64_encoded=false&wait=true',
+            headers=headers, timeout=25,
+            json={'source_code': code, 'language_id': language['id'], 'stdin': stdin},
+        )
+        resp.raise_for_status()
+        data = resp.json()
+    except (requests.RequestException, ValueError):
+        return JsonResponse({'error': 'ไม่สามารถเชื่อมต่อตัวรันโค้ดได้ในขณะนี้ ลองใหม่อีกครั้ง'}, status=502)
+
+    return JsonResponse({
+        'status': (data.get('status') or {}).get('description', ''),
+        'stdout': data.get('stdout') or '',
+        'stderr': data.get('stderr') or '',
+        'compile_output': data.get('compile_output') or '',
+        'time': data.get('time'),
+        'memory': data.get('memory'),
+    })

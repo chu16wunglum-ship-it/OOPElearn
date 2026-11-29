@@ -11,3 +11,12 @@ class CustomUserAdmin(UserAdmin):
     fieldsets = UserAdmin.fieldsets + (
         ('OOPElearn', {'fields': ('role', 'student_code', 'created_by')}),
     )
+
+
+from .models import LoginEvent  # noqa: E402
+
+
+@admin.register(LoginEvent)
+class LoginEventAdmin(admin.ModelAdmin):
+    list_display = ('user', 'logged_in_at')
+    list_filter = ('user__role',)

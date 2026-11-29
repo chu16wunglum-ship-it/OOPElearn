@@ -16,6 +16,15 @@
 </div>
 
 <div class="card p-3 p-md-4 mb-4">
+  <h6 class="fw-semibold mb-2"><i class="bi bi-bullseye text-primary"></i> สมรรถะรายวิชา</h6>
+  {% if course.competency_list %}
+  <ul class="mb-0">{% for c in course.competency_list %}<li>{{ c }}</li>{% endfor %}</ul>
+  {% else %}
+  <p class="text-secondary small mb-0">ยังไม่ได้ระบุสมรรถะ (เพิ่มได้ที่ปุ่ม "แก้ไข")</p>
+  {% endif %}
+</div>
+
+<div class="card p-3 p-md-4 mb-4">
   <div class="d-flex flex-wrap gap-2 justify-content-between align-items-center">
     <h6 class="fw-semibold mb-0 text-secondary"><i class="bi bi-gear"></i> จัดการรายวิชา</h6>
     <div class="d-flex gap-2 flex-wrap">
@@ -54,6 +63,7 @@
       </div>
       <div class="lesson-row-actions d-flex gap-2 flex-shrink-0 ms-auto">
         <a href="{% url 'courses:lesson_detail' lesson.pk %}" class="btn btn-sm btn-outline-primary"><i class="bi bi-eye"></i> ดูตัวอย่าง</a>
+        <a href="{% url 'courses:lesson_resources' lesson.pk %}" class="btn btn-sm btn-outline-primary" title="เอกสารประจำบท"><i class="bi bi-folder2-open"></i></a>
         <a href="{% url 'courses:lesson_edit' lesson.pk %}" class="btn btn-sm btn-outline-secondary"><i class="bi bi-pencil"></i></a>
         <a href="{% url 'courses:lesson_delete' lesson.pk %}" class="btn btn-sm btn-outline-danger"><i class="bi bi-trash"></i></a>
       </div>

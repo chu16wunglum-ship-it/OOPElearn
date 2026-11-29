@@ -1,0 +1,37 @@
+{% extends 'base.html' %}
+{% load static %}
+{% block title %}ห้อง Test code{% endblock %}
+{% block heading %}<i class="bi bi-terminal-fill"></i> ห้อง Test code{% endblock %}
+{% block content %}
+<div class="row g-3">
+  <div class="col-lg-7">
+    <div class="card p-3 h-100">
+      <div class="d-flex flex-wrap gap-2 align-items-center mb-2">
+        <label for="code-lang" class="fw-semibold mb-0">ภาษา</label>
+        <select id="code-lang" class="form-select form-select-sm" style="width:auto;">
+          {% for key, lang in languages.items %}<option value="{{ key }}">{{ lang.label }}</option>{% endfor %}
+        </select>
+        <button id="code-run" type="button" data-url="{% url 'courses:code_run' %}" class="btn btn-primary btn-sm ms-auto"><i class="bi bi-play-fill"></i> รันโค้ด</button>
+        <button id="code-reset" type="button" class="btn btn-outline-secondary btn-sm">รีเซ็ต</button>
+      </div>
+      <textarea id="code-editor" class="form-control font-monospace" rows="18" spellcheck="false" style="tab-size:4;white-space:pre;"></textarea>
+      <div class="form-text">Java ต้องตั้งชื่อคลาสหลักว่า <code>Main</code></div>
+    </div>
+  </div>
+  <div class="col-lg-5">
+    <div class="card p-3 mb-3">
+      <label for="code-stdin" class="fw-semibold mb-1">อินพุต (ถ้ามี)</label>
+      <textarea id="code-stdin" class="form-control font-monospace" rows="3" spellcheck="false"></textarea>
+    </div>
+    <div class="card p-3">
+      <div class="d-flex justify-content-between align-items-center mb-1">
+        <span class="fw-semibold">ผลลัพธ์</span>
+        <span id="code-status" class="badge badge-soft"></span>
+      </div>
+      <pre id="code-output" class="mb-0 p-2 rounded" style="background:#0f172a;color:#e2e8f0;min-height:220px;max-height:360px;overflow:auto;white-space:pre-wrap;">กด "รันโค้ด" เพื่อดูผลลัพธ์</pre>
+    </div>
+  </div>
+</div>
+{{ languages|json_script:"code-languages" }}
+<script src="{% static 'js/code-room.js' %}" defer></script>
+{% endblock %}

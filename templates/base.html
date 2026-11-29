@@ -39,6 +39,9 @@
         <a class="dash-nav-link {% if url_name == 'assessment_scores' %}active{% endif %}" href="{% url 'courses:assessment_scores' %}">
           <i class="bi bi-graph-up"></i> คะแนนเก็บ
         </a>
+        <a class="dash-nav-link {% if url_name == 'teacher_charts' %}active{% endif %}" href="{% url 'courses:teacher_charts' %}">
+          <i class="bi bi-bar-chart-line-fill"></i> กราฟสรุป
+        </a>
         <a class="dash-nav-link {% if url_name == 'student_list' %}active{% endif %}" href="{% url 'accounts:student_list' %}">
           <i class="bi bi-people-fill"></i> จัดการนักเรียน
         </a>
@@ -51,6 +54,9 @@
       {% else %}
         <a class="dash-nav-link {% if url_name == 'student_dashboard' %}active{% endif %}" href="{% url 'courses:student_dashboard' %}">
           <i class="bi bi-journal-bookmark-fill"></i> บทเรียนของฉัน
+        </a>
+        <a class="dash-nav-link {% if url_name == 'code_room' %}active{% endif %}" href="{% url 'courses:code_room' %}">
+          <i class="bi bi-terminal-fill"></i> ห้อง Test code
         </a>
         <a class="dash-nav-link {% if url_name == 'boss_battle_hub' %}active{% endif %}" href="{% url 'exams:boss_battle_hub' %}">
           <i class="bi bi-lightning-charge-fill"></i> ด่านปราบบอส
