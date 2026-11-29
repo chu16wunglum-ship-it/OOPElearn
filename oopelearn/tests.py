@@ -103,3 +103,25 @@ class WorkspaceUITests(TestCase):
         self.teacher.save()
         response = self.client.post(reverse('accounts:login'), {'username': self.teacher.username, 'password': 'Testing-local-478!'})
         self.assertRedirects(response, reverse('dashboard'), fetch_redirect_response=False)
+
+
+class CsrfFailureTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user(username='teacher', password='pw', role=User.Role.TEACHER)
+        self.client = self.client_class(enforce_csrf_checks=True)
+
+    def test_logout_with_stale_token_still_logs_out(self):
+        self.client.force_login(self.user)
+        response = self.client.post(reverse('accounts:logout'), {'csrfmiddlewaretoken': 'stale'})
+        self.assertRedirects(response, reverse('home'), fetch_redirect_response=False)
+        self.assertNotIn('_auth_user_id', self.client.session)
+
+    def test_other_forms_get_a_readable_403(self):
+        response = self.client.post(reverse('accounts:login'), {'username': 'teacher', 'password': 'pw'})
+        self.assertEqual(response.status_code, 403)
+        self.assertContains(response, 'กรุณาโหลดหน้าใหม่', status_code=403)
+        self.assertNotIn('_auth_user_id', self.client.session)
+
+    def test_get_on_logout_is_still_not_allowed(self):
+        self.client.force_login(self.user)
+        self.assertEqual(self.client.get(reverse('accounts:logout')).status_code, 405)

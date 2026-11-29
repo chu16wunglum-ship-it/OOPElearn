@@ -1,4 +1,6 @@
+from django.contrib.auth import logout
 from django.shortcuts import redirect, render
+from django.urls import reverse
 from django.db.models import Prefetch
 
 from courses.models import Course, Lesson
@@ -34,3 +36,17 @@ def home(request):
     if not catalog:
         catalog = [dict(unit, number=index + 1, is_live=False) for index, unit in enumerate(CURRICULUM)]
     return render(request, 'home.html', {'catalog': catalog, 'has_live_courses': bool(courses)})
+
+
+def csrf_failure(request, reason=''):
+    """Friendly handling of an expired/rotated CSRF token (e.g. a tab left open across a new login).
+
+    Logging out is always safe to honour: forging a logout request cannot do any harm, and failing
+    it would leave users stuck on a 403 page. Any other form gets a readable message.
+    """
+    if request.method == 'POST' and request.path == reverse('accounts:logout'):
+        logout(request)
+        return redirect('home')
+    return render(request, '403.html', {
+        'exception': 'หน้านี้หมดอายุหรือเปิดค้างไว้นานเกินไป กรุณาโหลดหน้าใหม่ (กด F5) แล้วลองอีกครั้ง',
+    }, status=403)
