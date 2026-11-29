@@ -9,3 +9,6 @@ staticfiles/
 course_content/unit_*/*
 !course_content/unit_*/.gitkeep
 media/lesson_videos/
+
+export/
+.DS_Store
