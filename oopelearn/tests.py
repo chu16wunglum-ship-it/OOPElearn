@@ -125,3 +125,11 @@ class CsrfFailureTests(TestCase):
     def test_get_on_logout_is_still_not_allowed(self):
         self.client.force_login(self.user)
         self.assertEqual(self.client.get(reverse('accounts:logout')).status_code, 405)
+
+
+class HealthzTests(TestCase):
+    def test_healthz_is_public_cheap_and_db_free(self):
+        with self.assertNumQueries(0):
+            response = self.client.get(reverse('healthz'))
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.content, b'ok')

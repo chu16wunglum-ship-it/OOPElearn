@@ -1,4 +1,5 @@
 from django.contrib.auth import logout
+from django.http import HttpResponse
 from django.shortcuts import redirect, render
 from django.urls import reverse
 from django.db.models import Prefetch
@@ -50,3 +51,9 @@ def csrf_failure(request, reason=''):
     return render(request, '403.html', {
         'exception': 'หน้านี้หมดอายุหรือเปิดค้างไว้นานเกินไป กรุณาโหลดหน้าใหม่ (กด F5) แล้วลองอีกครั้ง',
     }, status=403)
+
+
+def healthz(request):
+    """Cheap liveness probe used by the keep-alive pinger. Deliberately does not touch the database,
+    so pinging it never wakes (or bills compute time on) the Postgres instance."""
+    return HttpResponse('ok', content_type='text/plain')
