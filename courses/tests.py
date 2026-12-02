@@ -1,3 +1,4 @@
+import base64
 import json
 import shutil
 import tempfile
@@ -113,12 +114,26 @@ class CodeRoomTests(Base):
     def test_run_proxies_to_judge0(self):
         self.client.force_login(self.student)
         fake = mock.Mock(status_code=200)
-        fake.json.return_value = {'status': {'description': 'Accepted'}, 'stdout': 'Hello\n', 'time': '0.1'}
+        fake.json.return_value = {'status': {'description': 'Accepted'}, 'stdout': base64.b64encode(b'Hello\n').decode(), 'time': '0.1'}
         fake.raise_for_status.return_value = None
         with mock.patch('requests.post', return_value=fake) as post:
             r = self._run({'language': 'java', 'code': 'class Main{}'})
         self.assertEqual(r.json()['stdout'], 'Hello\n')
         self.assertEqual(post.call_args.kwargs['json']['language_id'], 62)
+
+    def test_csharp_with_thai_text_travels_as_base64(self):
+        self.client.force_login(self.student)
+        self.assertContains(self.client.get(reverse('courses:code_room')), '<option value="csharp">C#</option>')
+        fake = mock.Mock(status_code=200)
+        fake.json.return_value = {'status': {'description': 'Accepted'}, 'stdout': base64.b64encode('สวัสดี'.encode()).decode()}
+        with mock.patch('requests.post', return_value=fake) as post:
+            r = self._run({'language': 'csharp', 'code': '// ไทย', 'stdin': 'สมชาย'})
+        self.assertEqual(r.json()['stdout'], 'สวัสดี')
+        sent = post.call_args.kwargs['json']
+        self.assertEqual(sent['language_id'], 51)
+        self.assertEqual(base64.b64decode(sent['source_code']).decode(), '// ไทย')
+        self.assertEqual(base64.b64decode(sent['stdin']).decode(), 'สมชาย')
+        self.assertIn('base64_encoded=true', post.call_args.args[0])
 
     def test_validation(self):
         self.client.force_login(self.student)

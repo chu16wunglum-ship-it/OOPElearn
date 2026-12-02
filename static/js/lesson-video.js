@@ -33,9 +33,18 @@
     q.choices.forEach(function (choice) {
       const wrapper = document.createElement('div');
       wrapper.className = 'form-check mb-2';
-      wrapper.innerHTML =
-        '<input class="form-check-input" type="radio" name="invideo-choice" id="ivc-' + choice.id + '" value="' + choice.id + '">' +
-        '<label class="form-check-label" for="ivc-' + choice.id + '">' + choice.text + '</label>';
+      const input = document.createElement('input');
+      input.className = 'form-check-input';
+      input.type = 'radio';
+      input.name = 'invideo-choice';
+      input.id = 'ivc-' + choice.id;
+      input.value = choice.id;
+      const label = document.createElement('label');
+      label.className = 'form-check-label';
+      label.htmlFor = input.id;
+      // textContent: choices such as "List<int>" must not be parsed as HTML.
+      label.textContent = choice.text;
+      wrapper.append(input, label);
       choicesEl.appendChild(wrapper);
     });
     const submitBtn = document.getElementById('invideo-submit-btn');
@@ -75,8 +84,13 @@
     if (player) player.playVideo();
   });
 
-  function sendProgress(position, duration) {
-    if (!cfg.progressUrl || Math.floor(position) === lastSentPosition) return;
+  function showUnitQuizPrompt() {
+    const el = document.getElementById('unitQuizModal');
+    if (el && !isModalOpen) bootstrap.Modal.getOrCreateInstance(el).show();
+  }
+
+  function sendProgress(position, duration, ended) {
+    if (!cfg.progressUrl || (!ended && Math.floor(position) === lastSentPosition)) return;
     lastSentPosition = Math.floor(position);
     fetch(cfg.progressUrl, {
       method: 'POST',
@@ -93,12 +107,13 @@
         }
         if (text) text.textContent = data.percent_watched + '%';
         if (data.completed) {
-          ['posttest', 'retest'].forEach(function (prefix) {
-            const lockBanner = document.getElementById(prefix + '-locked-banner');
-            if (lockBanner) lockBanner.classList.add('d-none');
-            const unlockBanner = document.getElementById(prefix + '-unlocked-banner');
-            if (unlockBanner) unlockBanner.classList.remove('d-none');
-          });
+          const lockBanner = document.getElementById('posttest-locked-banner');
+          if (lockBanner) lockBanner.classList.add('d-none');
+          const unlockBanner = document.getElementById('posttest-unlocked-banner');
+          if (unlockBanner) unlockBanner.classList.remove('d-none');
+          const startBtn = document.getElementById('posttest-start');
+          if (startBtn) startBtn.classList.remove('d-none');
+          if (ended) showUnitQuizPrompt();
         }
       });
   }
@@ -112,7 +127,7 @@
     }, 500);
     if (cfg.progressUrl) {
       progressTimer = setInterval(function () {
-        sendProgress(player.getCurrentTime(), player.getDuration());
+        sendProgress(player.getWatched ? player.getWatched() : player.getCurrentTime(), player.getDuration());
       }, 5000);
     }
   }
@@ -126,9 +141,29 @@
       pauseVideo: function () { videoEl.pause(); },
       playVideo: function () { videoEl.play(); },
     };
-    videoEl.addEventListener('loadedmetadata', startTimers, { once: true });
-    videoEl.addEventListener('pause', function () { sendProgress(videoEl.currentTime, videoEl.duration || 0); });
-    videoEl.addEventListener('ended', function () { sendProgress(videoEl.currentTime, videoEl.duration || 0); });
+    // Students may rewind freely but cannot skip past what they have watched.
+    const restrictSeek = !!cfg.progressUrl && !cfg.completed;
+    let furthest = cfg.watchedSeconds || 0;
+    function watchedPosition() {
+      return restrictSeek ? furthest : videoEl.currentTime;
+    }
+    videoEl.addEventListener('timeupdate', function () {
+      if (!videoEl.seeking && videoEl.currentTime - furthest < 2) furthest = Math.max(furthest, videoEl.currentTime);
+    });
+    videoEl.addEventListener('seeking', function () {
+      if (restrictSeek && videoEl.currentTime > furthest + 1) videoEl.currentTime = furthest;
+    });
+    player.getWatched = watchedPosition;
+    function ready() {
+      // Resume where the student left off.
+      if (restrictSeek && furthest > 0 && furthest < videoEl.duration - 1) videoEl.currentTime = furthest;
+      startTimers();
+    }
+    // The script is deferred, so the metadata may already have loaded.
+    if (videoEl.readyState >= 1) ready();
+    else videoEl.addEventListener('loadedmetadata', ready, { once: true });
+    videoEl.addEventListener('pause', function () { sendProgress(watchedPosition(), videoEl.duration || 0); });
+    videoEl.addEventListener('ended', function () { sendProgress(watchedPosition(), videoEl.duration || 0, true); });
     return;
   }
 
@@ -150,7 +185,7 @@
           },
           onStateChange: function (event) {
             if (event.data === YT.PlayerState.PAUSED || event.data === YT.PlayerState.ENDED) {
-              sendProgress(ytPlayer.getCurrentTime(), ytPlayer.getDuration());
+              sendProgress(ytPlayer.getCurrentTime(), ytPlayer.getDuration(), event.data === YT.PlayerState.ENDED);
             }
           },
         },

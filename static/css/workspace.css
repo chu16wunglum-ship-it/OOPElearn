@@ -255,3 +255,10 @@ a:focus-visible, button:focus-visible, summary:focus-visible {
 }
 .dash-content .stat-card { border-color: #e4def4; box-shadow: var(--workspace-lift); }
 .dash-content .stat-icon { box-shadow: inset 1px 1px 0 #ffffffaa, 3px 4px 0 #d8cdef; }
+.unit-steps { display: flex; flex-wrap: wrap; gap: .5rem; margin: 0; padding: 0; list-style: none; }
+.unit-steps li { display: flex; align-items: center; gap: .4rem; padding: .35rem .8rem; border-radius: 999px; background: #f1eefb; color: #5b5478; font-size: .82rem; font-weight: 600; }
+.unit-steps li.is-done { background: #e3f7ec; color: #11743f; }
+/* Keep the lesson AI button and panel clear of the sidebar. */
+@media (min-width: 992px) {
+  .dash-main .ai-widget-toggle, .dash-main .ai-widget-panel { left: calc(264px + 1.5rem); }
+}

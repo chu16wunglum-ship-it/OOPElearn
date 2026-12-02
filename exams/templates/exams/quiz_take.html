@@ -2,17 +2,20 @@
 {% block title %}{{ kind_label }} - {{ lesson.title }}{% endblock %}
 {% block content %}
 <a href="{% url 'courses:lesson_detail' lesson.pk %}" class="text-decoration-none small text-secondary"><i class="bi bi-arrow-left"></i> {{ lesson.title }}</a>
-<h3 class="fw-bold mt-2 mb-4">{{ kind_label }}</h3>
+<h3 class="fw-bold mt-2 mb-1">{{ kind_label }}</h3>
+<p class="text-secondary mb-4">{% if is_program_exam %}ครอบคลุมทุกหน่วยการเรียนรู้{% else %}บทเรียน: {{ lesson.title }}{% endif %} &middot; {{ questions|length }} ข้อ</p>
 
 {% if not questions %}
 <div class="card p-4 text-center text-secondary">ครูยังไม่ได้เพิ่มคำถามสำหรับแบบทดสอบนี้</div>
 {% else %}
+{% if is_program_exam %}<div class="alert alert-warning small"><i class="bi bi-exclamation-circle"></i> แบบทดสอบนี้ทำได้ครั้งเดียว ตรวจคำตอบให้ครบก่อนกดส่ง</div>{% endif %}
 <form method="post">
   {% csrf_token %}
   <div class="d-flex flex-column gap-3 mb-4">
     {% for question in questions %}
     <div class="quiz-question-card">
-      <p class="fw-semibold">{{ forloop.counter }}. {{ question.text }}</p>
+      {% if is_program_exam %}{% ifchanged question.quiz_id %}<div class="small text-primary fw-semibold mb-2">{{ question.quiz.lesson.course.title }}</div>{% endifchanged %}{% endif %}
+      <p class="fw-semibold" style="white-space: pre-line;">{{ forloop.counter }}. {{ question.text }}</p>
       {% for choice in question.choices.all %}
       <div class="form-check mb-2">
         <input class="form-check-input" type="radio" name="question_{{ question.id }}" id="q{{ question.id }}c{{ choice.id }}" value="{{ choice.id }}" required>

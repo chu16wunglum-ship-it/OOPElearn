@@ -16,7 +16,17 @@
     load();
   });
   editor.addEventListener('keydown', (e) => {
-    if (e.key === 'Tab') {
+    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+      e.preventDefault();
+      if (!runBtn.disabled) runBtn.click();
+    } else if (e.key === 'Enter' && !e.isComposing) {
+      e.preventDefault();
+      const start = editor.selectionStart;
+      const line = editor.value.slice(0, start).split('\n').pop();
+      const indent = line.match(/^ */)[0] + (/[{:]\s*$/.test(line) ? '    ' : '');
+      editor.setRangeText('\n' + indent, start, editor.selectionEnd, 'end');
+      editor.dispatchEvent(new Event('input'));
+    } else if (e.key === 'Tab') {
       e.preventDefault();
       const s = editor.selectionStart;
       editor.setRangeText('    ', s, editor.selectionEnd, 'end');

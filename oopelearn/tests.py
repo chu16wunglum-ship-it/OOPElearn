@@ -1,8 +1,12 @@
+import threading
+from unittest import mock
+
 from django.test import TestCase
 from django.urls import reverse
 
 from accounts.models import User
 from courses.models import Course, Lesson
+from oopelearn import keepalive
 
 
 class HomeTests(TestCase):
@@ -53,6 +57,9 @@ class WorkspaceUITests(TestCase):
         cls.quiz = Quiz.objects.create(lesson=cls.lesson, kind='pretest')
         cls.question = Question.objects.create(quiz=cls.quiz, text='Class คืออะไร?')
         cls.choice = Choice.objects.create(question=cls.question, text='ต้นแบบของ Object', is_correct=True)
+        unit_quiz = Quiz.objects.create(lesson=cls.lesson, kind='posttest')
+        unit_question = Question.objects.create(quiz=unit_quiz, text='Object คืออะไร?')
+        Choice.objects.create(question=unit_question, text='สิ่งที่สร้างจาก Class', is_correct=True)
 
     def assert_workspace_routes(self, routes):
         for name, kwargs in routes:
@@ -89,13 +96,15 @@ class WorkspaceUITests(TestCase):
         self.assert_workspace_routes([
             ('courses:student_dashboard', {}), ('courses:lesson_detail', {'pk': self.lesson.pk}),
             ('exams:quiz_take', {'lesson_id': self.lesson.pk, 'kind': 'pretest'}),
-            ('exams:boss_battle_hub', {}), ('exams:boss_battle_play', {'lesson_id': self.lesson.pk}),
+            ('exams:boss_battle_hub', {}),
         ])
         response = self.client.post(reverse('exams:quiz_take', kwargs={'lesson_id': self.lesson.pk, 'kind': 'pretest'}), {f'question_{self.question.pk}': self.choice.pk})
         attempt = Attempt.objects.get(student=self.student, quiz=self.quiz)
         self.assertEqual(attempt.score, 100)
         self.assertRedirects(response, reverse('exams:attempt_result', kwargs={'pk': attempt.pk}))
         self.assert_workspace_routes([('exams:attempt_result', {'pk': attempt.pk})])
+        self.client.post(reverse('exams:quiz_take', kwargs={'lesson_id': self.lesson.pk, 'kind': 'posttest'}))
+        self.assert_workspace_routes([('exams:boss_battle_play', {'lesson_id': self.lesson.pk})])
 
     def test_auth_pages_share_3d_design_and_login_still_works(self):
         self.assert_workspace_routes([('accounts:login', {}), ('accounts:register_teacher', {})])
@@ -133,3 +142,35 @@ class HealthzTests(TestCase):
             response = self.client.get(reverse('healthz'))
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.content, b'ok')
+
+
+class KeepAliveTests(TestCase):
+    def test_only_runs_on_render_and_can_be_turned_off(self):
+        with mock.patch.dict('os.environ', {}, clear=True):
+            self.assertIsNone(keepalive.start())
+        with mock.patch.dict('os.environ', {'RENDER_EXTERNAL_HOSTNAME': 'x.onrender.com', 'KEEP_ALIVE': '0'}, clear=True):
+            self.assertIsNone(keepalive.start())
+
+    def test_pings_its_own_health_check_and_survives_failures(self):
+        pinged = threading.Event()
+        urls = []
+
+        def fail(url, timeout):
+            urls.append(url)
+            if len(urls) > 1:
+                pinged.set()
+            raise OSError('down')
+
+        with mock.patch.dict('os.environ', {'RENDER_EXTERNAL_HOSTNAME': 'x.onrender.com'}, clear=True), \
+                mock.patch.object(keepalive, 'INTERVAL_SECONDS', 0.01), \
+                mock.patch.object(keepalive.urllib.request, 'urlopen', side_effect=fail), \
+                self.assertLogs('oopelearn.keepalive', 'WARNING'):
+            stop = keepalive.start()
+            try:
+                self.assertTrue(pinged.wait(5))
+            finally:
+                stop.set()
+                for thread in threading.enumerate():
+                    if thread.name == 'keep-alive':
+                        thread.join(5)
+        self.assertEqual(urls[0], 'https://x.onrender.com/healthz/')

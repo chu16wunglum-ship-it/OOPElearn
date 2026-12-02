@@ -11,6 +11,9 @@ import os
 
 from django.core.wsgi import get_wsgi_application
 
+from oopelearn import keepalive
+
 os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'oopelearn.settings')
 
 application = get_wsgi_application()
+keepalive.start()

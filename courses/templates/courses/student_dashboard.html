@@ -11,11 +11,26 @@
   </div>
   {% include '_workspace_cube.html' %}
 </div>
+{% for program in programs %}
+  {% if program.pretest.available %}
+  <div class="card p-3 mb-3 d-flex flex-row align-items-center justify-content-between flex-wrap gap-2" data-testid="pretest-card">
+    <div>
+      <div class="fw-semibold"><i class="bi bi-clipboard2-check text-primary"></i> แบบทดสอบก่อนเรียน ({{ program.pretest.total }} ข้อ)</div>
+      <div class="small text-secondary">{% if program.pretest.done %}คะแนนล่าสุด {{ program.pretest.correct }}/{{ program.pretest.total }}{% elif program.pretest.recorded is not None %}ครูบันทึกคะแนนไว้แล้ว {{ program.pretest.recorded|floatformat:"-1" }}/30 &middot; ทำออนไลน์เพิ่มได้ คะแนนที่บันทึกไว้ไม่เปลี่ยน{% else %}ทำก่อนเริ่มเรียนหน่วยแรก{% endif %}</div>
+    </div>
+    {% if program.pretest.done %}
+    <a href="{% url 'exams:attempt_result' program.pretest.attempt.pk %}" class="btn btn-sm btn-outline-primary">ดูคะแนน</a>
+    {% else %}
+    <a href="{% url 'exams:quiz_take' program.lesson.id 'pretest' %}" class="btn btn-sm {% if program.pretest.pending %}btn-primary{% else %}btn-outline-primary{% endif %}">เริ่มทำแบบทดสอบ</a>
+    {% endif %}
+  </div>
+  {% endif %}
+{% endfor %}
 <div class="dash-section-head" id="student-courses"><h3 class="fw-bold mb-0">เส้นทางการเรียนรู้ของคุณ</h3><span class="text-secondary small">{{ enrollments|length }} รายวิชา</span></div>
 
 <div class="row g-4">
-  {% for enrollment in enrollments %}
-  {% with course=enrollment.course %}
+  {% for card in cards %}
+  {% with course=card.course %}
   <div class="col-md-6 col-lg-4">
     <div class="card card-course h-100">
       <div class="course-cover">
@@ -27,11 +42,14 @@
         {% if course.competency_list %}<details class="small mb-3"><summary class="text-primary"><i class="bi bi-bullseye"></i> สมรรถะรายวิชา</summary><ul class="mb-0 mt-1 ps-3">{% for c in course.competency_list %}<li>{{ c }}</li>{% endfor %}</ul></details>{% endif %}
         <span class="badge badge-soft mb-3"><i class="bi bi-play-btn"></i> {{ course.lesson_count }} บทเรียน</span>
         <div class="list-group list-group-flush">
-          {% for lesson in course.lessons.all %}
+          {% for unit in card.units %}
+          {% with lesson=unit.lesson %}
           <a href="{% url 'courses:lesson_detail' lesson.pk %}" class="list-group-item list-group-item-action px-0 d-flex align-items-center gap-2">
             <span class="lesson-order" style="width:1.7rem;height:1.7rem;font-size:0.8rem;">{{ forloop.counter }}</span>
-            <span>{{ lesson.title }}</span>
+            <span class="flex-grow-1">{{ lesson.title }}</span>
+            {% if unit.complete %}<span class="badge badge-soft done"><i class="bi bi-check-circle-fill"></i> ครบแล้ว</span>{% endif %}
           </a>
+          {% endwith %}
           {% empty %}
           <p class="text-secondary small mb-0">ครูยังไม่ได้เพิ่มบทเรียน</p>
           {% endfor %}
@@ -44,6 +62,14 @@
   <div class="col-12">
     <div class="card p-5 text-center text-secondary">คุณยังไม่ได้ลงทะเบียนวิชาใด กรุณาติดต่อครูผู้สอน</div>
   </div>
+  {% endfor %}
+</div>
+
+<div class="mt-4">
+  {% for program in programs %}
+  {% if program.final.available %}
+    {% include 'exams/_final_exam_card.html' with final=program.final lesson=program.final.lesson %}
+  {% endif %}
   {% endfor %}
 </div>
 {% endblock %}

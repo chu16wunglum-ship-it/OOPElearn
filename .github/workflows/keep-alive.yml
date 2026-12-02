@@ -1,5 +1,6 @@
 # Render's free web service sleeps after ~15 minutes without traffic (the next visitor then waits
-# 30-50 s). Ping a cheap, database-free endpoint every 10 minutes to keep it awake.
+# 30-50 s). The app pings itself (oopelearn/keepalive.py); this workflow is only a backup that can
+# wake it again. GitHub often runs schedules hours late, so it cannot keep the site awake alone.
 # Note: GitHub pauses scheduled workflows after 60 days without repository activity.
 name: keep-alive
 

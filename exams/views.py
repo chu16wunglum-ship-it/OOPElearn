@@ -4,6 +4,7 @@ from pathlib import Path
 from django.conf import settings
 from django.contrib import messages
 from django.core.exceptions import PermissionDenied
+from django.db import transaction
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
@@ -13,17 +14,20 @@ from accounts.decorators import student_required, teacher_required
 from courses.models import Course, Enrollment, Lesson, VideoProgress
 from oopelearn.ai import ask_ai
 
+from .assessments import (
+    BOSS_KINDS, PROGRAM_KINDS, boss_ready, final_posttest_state, pretest_pending, program_lessons,
+    program_quizzes, program_status, record_program_score, unit_checklist,
+)
 from .docx_import import parse_pretest_bank
 from .forms import QuestionForm
 from .models import Attempt, BossBattleResult, Choice, Question, Quiz
 
+PRETEST_DOCX_RELPATH = 'pretest/pretest.docx'
 BOSS_BATTLE_QUESTION_LIMIT = 8
 BOSS_BATTLE_BOSS_HP = 100
 BOSS_BATTLE_STUDENT_HP = 100
 BOSS_BATTLE_DAMAGE_PER_CORRECT = 20
 BOSS_BATTLE_DAMAGE_PER_WRONG = 20
-
-PRETEST_DOCX_RELPATH = 'pretest/pretest.docx'
 
 KIND_LABELS = dict(Quiz.Kind.choices)
 WIZARD_ORDER = [Quiz.Kind.PRETEST, Quiz.Kind.INVIDEO, Quiz.Kind.POSTTEST]
@@ -221,6 +225,21 @@ def question_delete(request, pk):
     return render(request, 'exams/question_confirm_delete.html', {'question': question})
 
 
+def _boss_lesson(request, lesson_id):
+    """An enrolled lesson whose boss battle this student has unlocked.
+
+    Every boss endpoint goes through here, because answering reveals the answer.
+    """
+    lesson = _get_enrolled_lesson(request, lesson_id)
+    if pretest_pending(request.user, lesson.course.teacher_id) or not boss_ready(request.user, lesson):
+        raise PermissionDenied('กรุณาดูวิดีโอและทำแบบทดสอบท้ายหน่วยก่อนปราบบอส')
+    return lesson
+
+
+def _boss_hits_key(lesson):
+    return f'boss_hits_{lesson.id}'
+
+
 def _get_enrolled_lesson(request, lesson_id):
     lesson = get_object_or_404(Lesson, pk=lesson_id)
     if not Enrollment.objects.filter(student=request.user, course=lesson.course).exists():
@@ -228,55 +247,125 @@ def _get_enrolled_lesson(request, lesson_id):
     return lesson
 
 
+def _record_answers(student, quiz, questions, data):
+    attempt, _ = Attempt.objects.get_or_create(student=student, quiz=quiz)
+    attempt.answers.all().delete()
+    for question in questions:
+        choice_id = data.get(f'question_{question.id}', '')
+        if not choice_id.isdigit():
+            continue
+        choice = question.choices.filter(pk=choice_id).first()
+        if choice:
+            attempt.answers.create(question=question, choice=choice, is_correct=choice.is_correct)
+    attempt.submitted_at = timezone.now()
+    attempt.save(update_fields=['submitted_at'])
+    attempt.recompute_score()
+    return attempt
+
+
+def _quizzes_to_take(student, lesson, kind):
+    """The quizzes one exam page covers, after checking the student may open it.
+
+    The pretest and final posttest cover every unit; other kinds cover one lesson.
+    """
+    teacher_id = lesson.course.teacher_id
+    if kind == Quiz.Kind.PRETEST:
+        return program_quizzes(program_lessons(student, teacher_id), kind)
+    if kind == Quiz.Kind.RETEST:
+        if final_posttest_state(student, teacher_id)['locked']:
+            raise PermissionDenied('กรุณาเรียนให้ครบทุกหน่วยก่อนทำแบบทดสอบหลังเรียน')
+        return program_quizzes(program_lessons(student, teacher_id), kind)
+    if pretest_pending(student, teacher_id):
+        raise PermissionDenied('กรุณาทำแบบทดสอบก่อนเรียนก่อน')
+    if kind == Quiz.Kind.POSTTEST and lesson.video_kind and not VideoProgress.objects.filter(
+        student=student, lesson=lesson, completed=True,
+    ).exists():
+        raise PermissionDenied('กรุณาดูวิดีโอบทเรียนนี้ให้จบก่อนทำแบบทดสอบท้ายหน่วย')
+    return [get_object_or_404(Quiz, lesson=lesson, kind=kind)]
+
+
 @student_required
 def quiz_take(request, lesson_id, kind):
     lesson = _get_enrolled_lesson(request, lesson_id)
     kind = _valid_kind(kind)
-    quiz = get_object_or_404(Quiz, lesson=lesson, kind=kind)
-    questions = list(quiz.questions.prefetch_related('choices'))
+    quizzes = _quizzes_to_take(request.user, lesson, kind)
+    if kind in PROGRAM_KINDS:
+        status = program_status(request.user, quizzes)
+        if status['done']:
+            messages.info(request, f'คุณทำ{KIND_LABELS[kind]}ไปแล้ว ทำได้ครั้งเดียว')
+            return redirect('exams:attempt_result', pk=status['attempt'].pk)
+    sections = [
+        {'quiz': quiz, 'questions': list(quiz.questions.prefetch_related('choices').order_by('trigger_time', 'order', 'id'))}
+        for quiz in quizzes
+    ]
+    questions = [q for section in sections for q in section['questions']]
 
-    if request.method == 'POST':
-        attempt, _ = Attempt.objects.get_or_create(student=request.user, quiz=quiz)
-        attempt.answers.all().delete()
-        for question in questions:
-            choice_id = request.POST.get(f'question_{question.id}')
-            if not choice_id:
-                continue
-            choice = question.choices.filter(pk=choice_id).first()
-            if choice:
-                attempt.answers.create(question=question, choice=choice, is_correct=choice.is_correct)
-        attempt.submitted_at = timezone.now()
-        attempt.save(update_fields=['submitted_at'])
-        attempt.recompute_score()
-        messages.success(request, f'ส่งคำตอบแล้ว คะแนน {attempt.score}%')
+    if request.method == 'POST' and questions:
+        with transaction.atomic():
+            attempts = [
+                _record_answers(request.user, section['quiz'], section['questions'], request.POST)
+                for section in sections
+            ]
+            correct = sum(attempt.correct_count for attempt in attempts)
+            score = round(correct / len(questions) * 100, 1)
+            if kind in PROGRAM_KINDS:
+                record_program_score(request.user, kind, correct, len(questions))
+        attempt = next((a for a in attempts if a.quiz.lesson_id == lesson.id), attempts[0])
+        messages.success(request, f'ส่งคำตอบแล้ว ตอบถูก {correct} จาก {len(questions)} ข้อ ({score}%)')
         return redirect('exams:attempt_result', pk=attempt.pk)
 
     return render(request, 'exams/quiz_take.html', {
-        'lesson': lesson, 'quiz': quiz, 'questions': questions, 'kind_label': KIND_LABELS[kind],
+        'lesson': lesson, 'questions': questions, 'kind': kind, 'kind_label': KIND_LABELS[kind],
+        'is_program_exam': kind in PROGRAM_KINDS,
     })
+
+
+def _attempt_group(attempt):
+    """All attempts that together make up the exam this attempt belongs to."""
+    quiz = attempt.quiz
+    if quiz.kind not in PROGRAM_KINDS:
+        return [attempt]
+    lessons = program_lessons(attempt.student, quiz.lesson.course.teacher_id)
+    attempts = {
+        a.quiz_id: a
+        for a in Attempt.objects.filter(student=attempt.student, quiz__in=program_quizzes(lessons, quiz.kind))
+    }
+    group = [attempts[q.id] for q in program_quizzes(lessons, quiz.kind) if q.id in attempts]
+    return group or [attempt]
+
+
+def _review(attempts):
+    review = []
+    for attempt in attempts:
+        answers = {a.question_id: a for a in attempt.answers.select_related('choice')}
+        for question in attempt.quiz.questions.prefetch_related('choices').order_by('trigger_time', 'order', 'id'):
+            answer = answers.get(question.id)
+            review.append({
+                'question': question,
+                'chosen_choice': answer.choice if answer else None,
+                'correct_choice': next((c for c in question.choices.all() if c.is_correct), None),
+                'is_correct': answer.is_correct if answer else False,
+            })
+    return review
 
 
 @student_required
 def attempt_result(request, pk):
     attempt = get_object_or_404(Attempt, pk=pk, student=request.user)
     quiz = attempt.quiz
-    questions = quiz.questions.prefetch_related('choices')
-    answers_by_question = {a.question_id: a for a in attempt.answers.select_related('choice')}
-
-    review = []
-    for question in questions:
-        answer = answers_by_question.get(question.id)
-        correct_choice = next((c for c in question.choices.all() if c.is_correct), None)
-        review.append({
-            'question': question,
-            'chosen_choice': answer.choice if answer else None,
-            'correct_choice': correct_choice,
-            'is_correct': answer.is_correct if answer else False,
-        })
+    review = _review(_attempt_group(attempt))
+    correct = sum(item['is_correct'] for item in review)
+    final = unit = None
+    if quiz.kind == Quiz.Kind.POSTTEST:
+        final = final_posttest_state(request.user, quiz.lesson.course.teacher_id)
+        unit = unit_checklist(request.user, [quiz.lesson])[0]
 
     return render(request, 'exams/attempt_result.html', {
         'attempt': attempt, 'quiz': quiz, 'lesson': quiz.lesson,
         'kind_label': KIND_LABELS[quiz.kind], 'review': review,
+        'correct_count': correct, 'score': round(correct / len(review) * 100, 1) if review else 0,
+        'is_program_exam': quiz.kind in PROGRAM_KINDS, 'final': final, 'unit': unit,
+        'show_answers': quiz.kind != Quiz.Kind.PRETEST,
     })
 
 
@@ -285,15 +374,19 @@ def attempt_result(request, pk):
 def attempt_ai_summary(request, pk):
     attempt = get_object_or_404(Attempt, pk=pk, student=request.user)
     quiz = attempt.quiz
+    if quiz.kind == Quiz.Kind.PRETEST:
+        # An analysis would reveal the answers to the final posttest.
+        raise PermissionDenied('แบบทดสอบก่อนเรียนไม่มีการเฉลย')
 
+    review = _review(_attempt_group(attempt))
+    score = round(sum(item['is_correct'] for item in review) / len(review) * 100, 1) if review else 0
     lines = []
-    for answer in attempt.answers.select_related('question', 'choice'):
-        correct_choice = answer.question.choices.filter(is_correct=True).first()
+    for item in review:
         lines.append(
-            f'- คำถาม: {answer.question.text}\n'
-            f'  คำตอบที่เลือก: {answer.choice.text if answer.choice else "(ไม่ได้ตอบ)"} '
-            f'({"ถูก" if answer.is_correct else "ผิด"})\n'
-            f'  คำตอบที่ถูกต้อง: {correct_choice.text if correct_choice else "-"}'
+            f'- คำถาม: {item["question"].text}\n'
+            f'  คำตอบที่เลือก: {item["chosen_choice"].text if item["chosen_choice"] else "(ไม่ได้ตอบ)"} '
+            f'({"ถูก" if item["is_correct"] else "ผิด"})\n'
+            f'  คำตอบที่ถูกต้อง: {item["correct_choice"].text if item["correct_choice"] else "-"}'
         )
     qa_text = '\n'.join(lines) if lines else 'นักเรียนยังไม่ได้ตอบคำถามใด ๆ'
 
@@ -303,9 +396,9 @@ def attempt_ai_summary(request, pk):
         'กระชับ ให้กำลังใจ และให้คำแนะนำที่นำไปปฏิบัติได้จริง ความยาวไม่เกิน 200 คำ'
     )
     user_message = (
-        f'บทเรียน: {quiz.lesson.title}\n'
+        f'บทเรียน: {"ทุกหน่วยการเรียนรู้" if quiz.kind in PROGRAM_KINDS else quiz.lesson.title}\n'
         f'ประเภทแบบทดสอบ: {KIND_LABELS[quiz.kind]}\n'
-        f'คะแนนรวม: {attempt.score}%\n\n'
+        f'คะแนนรวม: {score}%\n\n'
         f'รายละเอียดคำตอบ:\n{qa_text}'
     )
     ok, text = ask_ai(system_prompt, user_message, max_tokens=1024)
@@ -316,7 +409,7 @@ def attempt_ai_summary(request, pk):
 
 def boss_battle_question_pool(lesson):
     return list(
-        Question.objects.filter(quiz__lesson=lesson, quiz__kind__in=[Quiz.Kind.PRETEST, Quiz.Kind.INVIDEO])
+        Question.objects.filter(quiz__lesson=lesson, quiz__kind__in=BOSS_KINDS)
         .prefetch_related('choices')
         .order_by('?')[:BOSS_BATTLE_QUESTION_LIMIT]
     )
@@ -328,17 +421,14 @@ def boss_battle_hub(request):
     enrolled_courses = Course.objects.filter(enrollments__student=student)
     lessons = list(
         Lesson.objects.filter(
-            course__in=enrolled_courses, quizzes__kind__in=[Quiz.Kind.PRETEST, Quiz.Kind.INVIDEO],
+            course__in=enrolled_courses, quizzes__kind__in=BOSS_KINDS, quizzes__questions__isnull=False,
         ).distinct().select_related('course')
     )
     lessons.sort(key=lambda l: (
         l.course.unit_number is None, l.course.unit_number or 0, l.course.created_at, l.order,
     ))
 
-    progress_by_lesson = {
-        vp.lesson_id: vp
-        for vp in VideoProgress.objects.filter(student=student, lesson__in=lessons)
-    }
+    unit_by_lesson = {u['lesson'].id: u for u in unit_checklist(student, lessons)}
     result_by_lesson = {
         r.lesson_id: r
         for r in BossBattleResult.objects.filter(student=student, lesson__in=lessons)
@@ -346,12 +436,12 @@ def boss_battle_hub(request):
 
     stages = []
     for idx, lesson in enumerate(lessons, 1):
-        progress = progress_by_lesson.get(lesson.id)
+        unit = unit_by_lesson[lesson.id]
         result = result_by_lesson.get(lesson.id)
         stages.append({
             'number': idx,
             'lesson': lesson,
-            'locked': not (progress and progress.completed),
+            'locked': not (unit['video_done'] and unit['quiz_done']),
             'won': bool(result and result.won),
             'play_count': result.play_count if result else 0,
         })
@@ -361,11 +451,7 @@ def boss_battle_hub(request):
 
 @student_required
 def boss_battle_play(request, lesson_id):
-    lesson = _get_enrolled_lesson(request, lesson_id)
-    progress = VideoProgress.objects.filter(student=request.user, lesson=lesson).first()
-    if not progress or not progress.completed:
-        raise PermissionDenied('กรุณาดูวิดีโอบทเรียนนี้ให้ครบก่อนปราบบอส')
-
+    lesson = _boss_lesson(request, lesson_id)
     questions = boss_battle_question_pool(lesson)
     if not questions:
         raise PermissionDenied('บทเรียนนี้ยังไม่มีคลังคำถามสำหรับด่านบอส')
@@ -380,6 +466,7 @@ def boss_battle_play(request, lesson_id):
     ]
 
     result = BossBattleResult.objects.filter(student=request.user, lesson=lesson).first()
+    request.session[_boss_hits_key(lesson)] = 0
 
     return render(request, 'exams/boss_battle.html', {
         'lesson': lesson,
@@ -395,7 +482,7 @@ def boss_battle_play(request, lesson_id):
 @student_required
 @require_POST
 def boss_battle_answer(request, lesson_id):
-    lesson = _get_enrolled_lesson(request, lesson_id)
+    lesson = _boss_lesson(request, lesson_id)
     try:
         payload = json.loads(request.body)
         question_id = int(payload.get('question_id'))
@@ -404,10 +491,13 @@ def boss_battle_answer(request, lesson_id):
         return JsonResponse({'error': 'invalid payload'}, status=400)
 
     question = get_object_or_404(
-        Question, pk=question_id, quiz__lesson=lesson, quiz__kind__in=[Quiz.Kind.PRETEST, Quiz.Kind.INVIDEO],
+        Question, pk=question_id, quiz__lesson=lesson, quiz__kind__in=BOSS_KINDS,
     )
     choice = get_object_or_404(Choice, pk=choice_id, question=question)
     correct_choice = question.choices.filter(is_correct=True).first()
+    if choice.is_correct:
+        key = _boss_hits_key(lesson)
+        request.session[key] = request.session.get(key, 0) + 1
     return JsonResponse({
         'is_correct': choice.is_correct,
         'correct_choice_id': correct_choice.id if correct_choice else None,
@@ -418,13 +508,18 @@ def boss_battle_answer(request, lesson_id):
 @student_required
 @require_POST
 def boss_battle_finish(request, lesson_id):
-    lesson = _get_enrolled_lesson(request, lesson_id)
+    lesson = _boss_lesson(request, lesson_id)
     try:
         payload = json.loads(request.body)
         won = bool(payload.get('won'))
         boss_hp_left = max(0, int(payload.get('boss_hp_left', 0)))
     except (ValueError, TypeError, json.JSONDecodeError):
         return JsonResponse({'error': 'invalid payload'}, status=400)
+
+    # A win has to be backed by correct answers the server itself checked.
+    hits = request.session.pop(_boss_hits_key(lesson), 0)
+    if won and hits * BOSS_BATTLE_DAMAGE_PER_CORRECT < BOSS_BATTLE_BOSS_HP:
+        return JsonResponse({'error': 'จำนวนคำตอบที่ถูกต้องยังไม่พอปราบบอส'}, status=400)
 
     result, _ = BossBattleResult.objects.get_or_create(student=request.user, lesson=lesson)
     result.play_count += 1

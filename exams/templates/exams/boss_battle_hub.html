@@ -3,7 +3,7 @@
 {% block heading %}<i class="bi bi-lightning-charge-fill"></i> ด่านปราบบอส{% endblock %}
 {% block content %}
 
-<p class="text-secondary mb-4">ปราบบอสประจำแต่ละหน่วยเพื่อทบทวนเนื้อหา ต้องดูวิดีโอบทเรียนให้ครบ 90% ก่อนถึงจะปลดล็อกด่านได้ และต้องชนะให้ครบทุกด่านก่อนทำแบบทดสอบท้ายหน่วย</p>
+<p class="text-secondary mb-4">ปราบบอสประจำแต่ละหน่วยเพื่อทบทวนเนื้อหา ต้องดูวิดีโอบทเรียนและทำแบบทดสอบท้ายหน่วยก่อนถึงจะปลดล็อกด่านได้ และต้องชนะให้ครบทุกด่านก่อนทำแบบทดสอบหลังเรียน</p>
 
 {% if stages %}
 <div class="row g-4">
@@ -27,13 +27,13 @@
           {% if stage.won %}
             <i class="bi bi-trophy-fill text-warning"></i> ปราบบอสสำเร็จแล้ว (เล่นไป {{ stage.play_count }} ครั้ง)
           {% elif stage.locked %}
-            ดูวิดีโอบทเรียนนี้ให้ครบ 90% ก่อนเพื่อปลดล็อกด่าน
+            ดูวิดีโอและทำแบบทดสอบท้ายหน่วยก่อนเพื่อปลดล็อกด่าน
           {% else %}
             พร้อมปราบบอสแล้ว! ตอบคำถามให้ถูกเพื่อโจมตี
           {% endif %}
         </p>
         {% if stage.locked %}
-          <a href="{% url 'courses:lesson_detail' stage.lesson.pk %}" class="btn btn-outline-secondary btn-sm"><i class="bi bi-play-circle"></i> ไปดูวิดีโอบทเรียน</a>
+          <a href="{% url 'courses:lesson_detail' stage.lesson.pk %}" class="btn btn-outline-secondary btn-sm"><i class="bi bi-play-circle"></i> ไปที่บทเรียน</a>
         {% else %}
           <a href="{% url 'exams:boss_battle_play' stage.lesson.pk %}" class="btn btn-sm {% if stage.won %}btn-outline-warning{% else %}btn-warning{% endif %} fw-semibold">
             {% if stage.won %}<i class="bi bi-arrow-repeat"></i> เล่นอีกครั้ง{% else %}<i class="bi bi-lightning-charge-fill"></i> เข้าสู่ด่านบอส{% endif %}
@@ -47,7 +47,7 @@
 {% else %}
 <div class="card p-5 text-center">
   <i class="bi bi-emoji-neutral fs-1 text-secondary mb-2"></i>
-  <p class="text-secondary mb-0">ยังไม่มีด่านปราบบอสให้เล่นตอนนี้ รอครูเพิ่มคำถามก่อนเรียนหรือระหว่างวิดีโอในบทเรียนก่อนนะ</p>
+  <p class="text-secondary mb-0">ยังไม่มีด่านปราบบอสให้เล่นตอนนี้ รอครูเพิ่มแบบทดสอบท้ายหน่วยหรือคำถามระหว่างวิดีโอก่อนนะ</p>
 </div>
 {% endif %}
 {% endblock %}

@@ -1,3 +1,4 @@
+import base64
 from datetime import timedelta
 import io
 import json
@@ -21,7 +22,11 @@ from xhtml2pdf import pisa
 from accounts.decorators import student_required, teacher_required
 from accounts.models import LoginEvent, User
 from accounts.ordering import order_students
-from exams.models import Attempt, BossBattleResult, Quiz
+from exams.assessments import (
+    final_posttest_state, lesson_sort_key, pretest_state, program_lessons,
+    pretest_pending,
+)
+from exams.models import Attempt, Quiz
 from oopelearn.ai import ask_ai
 
 from .forms import CourseForm, LessonForm, LessonResourceForm
@@ -47,7 +52,35 @@ def teacher_dashboard(request):
 @student_required
 def student_dashboard(request):
     enrollments = Enrollment.objects.filter(student=request.user).select_related('course')
-    return render(request, 'courses/student_dashboard.html', {'enrollments': enrollments})
+    enrollments = sorted(
+        enrollments,
+        key=lambda e: (e.course.unit_number is None, e.course.unit_number or 0, e.course.created_at),
+    )
+    teacher_ids = sorted({e.course.teacher_id for e in enrollments})
+    programs = []
+    unit_by_lesson = {}
+    for teacher_id in teacher_ids:
+        lessons = program_lessons(request.user, teacher_id)
+        if not lessons:
+            continue
+        pretest = pretest_state(request.user, lessons)
+        final = final_posttest_state(request.user, teacher_id)
+        unit_by_lesson.update({u['lesson'].id: u for u in final['units']})
+        if pretest['available'] or final['available']:
+            programs.append({'lesson': lessons[0], 'pretest': pretest, 'final': final})
+    cards = [
+        {
+            'course': e.course,
+            'units': [
+                unit_by_lesson[lesson.id]
+                for lesson in sorted(e.course.lessons.all(), key=lesson_sort_key) if lesson.id in unit_by_lesson
+            ],
+        }
+        for e in enrollments
+    ]
+    return render(request, 'courses/student_dashboard.html', {
+        'enrollments': enrollments, 'cards': cards, 'programs': programs,
+    })
 
 
 @teacher_required
@@ -563,47 +596,25 @@ def lesson_detail(request, pk):
     invideo_quiz = quizzes.get('invideo')
     retest_quiz = quizzes.get('retest')
 
-    pretest_attempt = None
+    pretest = None
+    final = None
+    unit = None
     posttest_attempt = None
-    retest_attempt = None
     progress = None
     invideo_questions = []
     video_locked = False
     posttest_locked = False
-    retest_locked = False
 
     if is_enrolled_student:
         student = request.user
         progress, _ = VideoProgress.objects.get_or_create(student=student, lesson=lesson)
-        if pretest_quiz:
-            pretest_attempt = Attempt.objects.filter(student=student, quiz=pretest_quiz).first()
+        pretest = pretest_state(student, program_lessons(student, course.teacher_id))
+        video_locked = pretest['pending']
         if posttest_quiz:
             posttest_attempt = Attempt.objects.filter(student=student, quiz=posttest_quiz).first()
-        if retest_quiz:
-            retest_attempt = Attempt.objects.filter(student=student, quiz=retest_quiz).first()
-        video_locked = bool(pretest_quiz and not pretest_attempt)
-        retest_locked = bool(retest_quiz and lesson.video_kind and not progress.completed)
-
-        posttest_locked = False
-        if posttest_quiz:
-            enrolled_lessons = Lesson.objects.filter(course__enrollments__student=student)
-            completed_lesson_ids = set(
-                VideoProgress.objects.filter(
-                    student=student, lesson__in=enrolled_lessons, completed=True,
-                ).values_list('lesson_id', flat=True)
-            )
-            lessons_needing_boss = enrolled_lessons.filter(
-                quizzes__kind__in=[Quiz.Kind.PRETEST, Quiz.Kind.INVIDEO],
-            ).distinct()
-            won_lesson_ids = set(
-                BossBattleResult.objects.filter(
-                    student=student, lesson__in=lessons_needing_boss, won=True,
-                ).values_list('lesson_id', flat=True)
-            )
-            posttest_locked = (
-                enrolled_lessons.exclude(id__in=completed_lesson_ids).exists()
-                or lessons_needing_boss.exclude(id__in=won_lesson_ids).exists()
-            )
+            posttest_locked = video_locked or bool(lesson.video_kind and not progress.completed)
+        final = final_posttest_state(student, course.teacher_id)
+        unit = next((u for u in final['units'] if u['lesson'].id == lesson.id), None)
 
         if invideo_quiz:
             answered_qids = set()
@@ -637,8 +648,8 @@ def lesson_detail(request, pk):
         'lesson': lesson, 'course': course,
         'is_teacher_owner': is_teacher_owner, 'is_enrolled_student': is_enrolled_student,
         'pretest_quiz': pretest_quiz, 'posttest_quiz': posttest_quiz, 'invideo_quiz': invideo_quiz,
-        'retest_quiz': retest_quiz, 'retest_attempt': retest_attempt, 'retest_locked': retest_locked,
-        'pretest_attempt': pretest_attempt, 'posttest_attempt': posttest_attempt,
+        'retest_quiz': retest_quiz, 'pretest': pretest, 'final': final, 'unit': unit,
+        'posttest_attempt': posttest_attempt,
         'progress': progress, 'video_locked': video_locked, 'posttest_locked': posttest_locked,
         'invideo_questions': invideo_questions, 'board_messages': board_messages,
     })
@@ -720,6 +731,9 @@ def update_video_progress(request, pk):
     except (ValueError, TypeError, json.JSONDecodeError):
         return JsonResponse({'error': 'invalid payload'}, status=400)
 
+    if pretest_pending(request.user, lesson.course.teacher_id):
+        return JsonResponse({'error': 'กรุณาทำแบบทดสอบก่อนเรียนก่อน'}, status=403)
+
     progress, _ = VideoProgress.objects.get_or_create(student=request.user, lesson=lesson)
     progress.watched_seconds = max(progress.watched_seconds, position)
     if duration:
@@ -771,14 +785,32 @@ def lesson_ai_ask(request, pk):
 
 
 CODE_LANGUAGES = {
-    'java': {'id': 62, 'label': 'Java', 'filename': 'Main.java', 'starter': (
+    'csharp': {'id': 51, 'label': 'C#', 'starter': (
+        'using System;\n'
+        '\n'
+        'class Student\n'
+        '{\n'
+        '    public string Name;\n'
+        '    public Student(string name) { Name = name; }\n'
+        '    public string Greet() { return "สวัสดี " + Name; }\n'
+        '}\n'
+        '\n'
+        'class Program\n'
+        '{\n'
+        '    static void Main()\n'
+        '    {\n'
+        '        Console.WriteLine(new Student("OOP").Greet());\n'
+        '    }\n'
+        '}\n'
+    )},
+    'java': {'id': 62, 'label': 'Java', 'starter': (
         'public class Main {\n'
         '    public static void main(String[] args) {\n'
         '        System.out.println("Hello, OOP!");\n'
         '    }\n'
         '}\n'
     )},
-    'python': {'id': 71, 'label': 'Python', 'filename': 'main.py', 'starter': (
+    'python': {'id': 71, 'label': 'Python', 'starter': (
         'class Student:\n'
         '    def __init__(self, name):\n'
         '        self.name = name\n'
@@ -791,6 +823,15 @@ CODE_LANGUAGES = {
 }
 MAX_CODE_CHARS = 20000
 MAX_STDIN_CHARS = 5000
+
+
+# Judge0 rejects any non-ASCII (Thai) text unless it travels as base64.
+def _to_base64(text):
+    return base64.b64encode(text.encode()).decode('ascii')
+
+
+def _from_base64(text):
+    return base64.b64decode(text or '').decode(errors='replace')
 
 
 @student_required
@@ -825,9 +866,9 @@ def code_run(request):
         headers['X-Auth-Token'] = settings.JUDGE0_AUTH_TOKEN
     try:
         resp = requests.post(
-            f'{settings.JUDGE0_URL}/submissions?base64_encoded=false&wait=true',
+            f'{settings.JUDGE0_URL}/submissions?base64_encoded=true&wait=true',
             headers=headers, timeout=25,
-            json={'source_code': code, 'language_id': language['id'], 'stdin': stdin},
+            json={'source_code': _to_base64(code), 'language_id': language['id'], 'stdin': _to_base64(stdin)},
         )
         resp.raise_for_status()
         data = resp.json()
@@ -836,9 +877,9 @@ def code_run(request):
 
     return JsonResponse({
         'status': (data.get('status') or {}).get('description', ''),
-        'stdout': data.get('stdout') or '',
-        'stderr': data.get('stderr') or '',
-        'compile_output': data.get('compile_output') or '',
+        'stdout': _from_base64(data.get('stdout')),
+        'stderr': _from_base64(data.get('stderr')),
+        'compile_output': _from_base64(data.get('compile_output')),
         'time': data.get('time'),
         'memory': data.get('memory'),
     })

@@ -1,0 +1,37 @@
+<div class="card p-3 mb-3" data-testid="final-exam-card">
+  <div class="d-flex flex-row align-items-center justify-content-between flex-wrap gap-2">
+    <div>
+      <div class="fw-semibold"><i class="bi bi-mortarboard text-primary"></i> แบบทดสอบหลังเรียน ({{ final.total }} ข้อ)</div>
+      {% if final.done %}
+        <div class="small text-secondary">คะแนน {{ final.correct }}/{{ final.total }} ({{ final.score }}%)</div>
+      {% elif final.locked %}
+        <div class="small text-secondary"><i class="bi bi-lock"></i> ต้องเรียนให้ครบทุกหน่วยก่อน ({{ final.units_complete }}/{{ final.units_total }})</div>
+      {% else %}
+        <div class="small text-success"><i class="bi bi-unlock"></i> เรียนครบแล้ว ทำแบบทดสอบได้ (ทำได้ครั้งเดียว)</div>
+      {% endif %}
+      {% if final.recorded is not None %}<div class="small text-secondary">คะแนนหลังเรียนที่บันทึกไว้ {{ final.recorded|floatformat:"-1" }}/30</div>{% endif %}
+    </div>
+    {% if final.done %}
+    <a href="{% url 'exams:attempt_result' final.attempt.pk %}" class="btn btn-sm btn-outline-primary">ดูผลสอบ</a>
+    {% elif not final.locked %}
+    <a href="{% url 'exams:quiz_take' lesson.id 'retest' %}" class="btn btn-sm btn-primary">เริ่มทำแบบทดสอบหลังเรียน</a>
+    {% endif %}
+  </div>
+  {% if final.locked and not final.done %}
+  <details class="small mt-2">
+    <summary>ดูว่ายังขาดอะไรบ้าง</summary>
+    <ul class="mb-0 mt-2">
+      {% for unit in final.units %}
+      <li>
+        <a href="{% url 'courses:lesson_detail' unit.lesson.pk %}">{{ unit.lesson.course.title }}</a>:
+        {% if unit.complete %}<span class="text-success">ครบแล้ว</span>{% else %}
+          {% if not unit.video_done %}<span class="badge badge-soft">ยังดูวิดีโอไม่จบ</span>{% endif %}
+          {% if not unit.quiz_done %}<span class="badge badge-soft">ยังไม่ทำแบบทดสอบท้ายหน่วย</span>{% endif %}
+          {% if not unit.boss_done %}<span class="badge badge-soft">ยังไม่ชนะด่านบอส</span>{% endif %}
+        {% endif %}
+      </li>
+      {% endfor %}
+    </ul>
+  </details>
+  {% endif %}
+</div>
