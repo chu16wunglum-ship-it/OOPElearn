@@ -114,58 +114,88 @@ def record_program_score(student, kind, correct, total):
         student.save(update_fields=[field])
 
 
+def unit_of(student, lesson):
+    """Completion state of the unit this lesson belongs to."""
+    return unit_checklist(student, [lesson])[0]
+
+
 def boss_ready(student, lesson):
-    """The boss opens after the unit's video and, if there is one, its end-of-unit quiz."""
-    unit = unit_checklist(student, [lesson])[0]
+    """The boss opens after the unit's videos and, if there is one, its end-of-unit quiz."""
+    unit = unit_of(student, lesson)
     return unit['video_done'] and unit['quiz_done']
 
 
 def _next_step(unit):
-    lesson_id = unit['lesson'].id
+    """(url, label, lesson) of the first thing still to do in a unit."""
     if not unit['video_done']:
-        return reverse('courses:lesson_detail', args=[lesson_id]), 'ดูวิดีโอให้จบ'
+        lesson = next(item['lesson'] for item in unit['lessons'] if not item['video_done'])
+        label = f'ดูวิดีโอ: {lesson.title}' if len(unit['lessons']) > 1 else 'ดูวิดีโอให้จบ'
+        return reverse('courses:lesson_detail', args=[lesson.id]), label, lesson
     if not unit['quiz_done']:
-        return reverse('exams:quiz_take', args=[lesson_id, Quiz.Kind.POSTTEST]), 'ทำแบบทดสอบท้ายหน่วย'
+        lesson = unit['quiz_lesson']
+        return reverse('exams:quiz_take', args=[lesson.id, Quiz.Kind.POSTTEST]), 'ทำแบบทดสอบท้ายหน่วย', lesson
     if not unit['boss_done']:
-        return reverse('exams:boss_battle_play', args=[lesson_id]), 'เข้าสู่ด่านบอส'
-    return '', ''
+        lesson = unit['boss_lesson']
+        return reverse('exams:boss_battle_play', args=[lesson.id]), 'เข้าสู่ด่านบอส', lesson
+    return '', '', None
 
 
 def unit_checklist(student, lessons):
-    """Per-unit completion state: video, then end-of-unit quiz, then boss."""
+    """One completion state per unit (course) that the given lessons belong to.
+
+    A unit may be split over several lessons: every video comes first, then the
+    end-of-unit quiz, then the boss battles.
+    """
+    course_ids = {lesson.course_id for lesson in lessons}
+    all_lessons = sorted(
+        Lesson.objects.filter(course_id__in=course_ids).select_related('course'), key=lesson_sort_key,
+    )
     watched = set(
-        VideoProgress.objects.filter(student=student, lesson__in=lessons, completed=True)
+        VideoProgress.objects.filter(student=student, lesson__in=all_lessons, completed=True)
         .values_list('lesson_id', flat=True)
     )
-    unit_quizzes = quizzes_with_questions(lessons, Quiz.Kind.POSTTEST)
+    unit_quizzes = quizzes_with_questions(all_lessons, Quiz.Kind.POSTTEST)
     attempted = set(
         Attempt.objects.filter(student=student, quiz__in=unit_quizzes.values()).values_list('quiz__lesson_id', flat=True)
     )
     recorded_units = set(UnitScore.objects.filter(student=student).values_list('unit', flat=True))
     boss_lessons = set(
-        Question.objects.filter(quiz__lesson__in=lessons, quiz__kind__in=BOSS_KINDS)
+        Question.objects.filter(quiz__lesson__in=all_lessons, quiz__kind__in=BOSS_KINDS)
         .values_list('quiz__lesson_id', flat=True)
     )
     boss_won = set(
-        BossBattleResult.objects.filter(student=student, lesson__in=lessons, won=True)
+        BossBattleResult.objects.filter(student=student, lesson__in=all_lessons, won=True)
         .values_list('lesson_id', flat=True)
     )
+    by_course = {}
+    for lesson in all_lessons:
+        by_course.setdefault(lesson.course_id, []).append(lesson)
+
     units = []
-    for lesson in lessons:
+    for members in by_course.values():
+        course = members[0].course
+        items = [{'lesson': m, 'video_done': not m.video_kind or m.id in watched} for m in members]
+        quizzes = [m for m in members if m.id in unit_quizzes]
+        bosses = [m for m in members if m.id in boss_lessons]
+        unwon = [m for m in bosses if m.id not in boss_won]
+        videos = [item for item in items if item['lesson'].video_kind]
         unit = {
-            'lesson': lesson,
-            'has_video': bool(lesson.video_kind),
-            'has_quiz': lesson.id in unit_quizzes,
-            'has_boss': lesson.id in boss_lessons,
-            'video_done': not lesson.video_kind or lesson.id in watched,
-            'quiz_done': (
-                lesson.id not in unit_quizzes or lesson.id in attempted
-                or lesson.course.unit_number in recorded_units
-            ),
-            'boss_done': lesson.id not in boss_lessons or lesson.id in boss_won,
+            'course': course,
+            'lesson': members[0],
+            'lessons': items,
+            'quiz_lesson': next((m for m in quizzes if m.id not in attempted), quizzes[0] if quizzes else None),
+            'boss_lesson': unwon[0] if unwon else None,
+            'has_video': bool(videos),
+            'has_quiz': bool(quizzes),
+            'has_boss': bool(bosses),
+            'videos_total': len(videos),
+            'videos_done': sum(item['video_done'] for item in videos),
+            'video_done': all(item['video_done'] for item in items),
+            'quiz_done': course.unit_number in recorded_units or all(m.id in attempted for m in quizzes),
+            'boss_done': not unwon,
         }
         unit['complete'] = unit['video_done'] and unit['quiz_done'] and unit['boss_done']
-        unit['next_url'], unit['next_label'] = _next_step(unit)
+        unit['next_url'], unit['next_label'], unit['next_lesson'] = _next_step(unit)
         units.append(unit)
     return units
 

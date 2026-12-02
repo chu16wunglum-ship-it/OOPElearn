@@ -47,7 +47,7 @@
           <a href="{% url 'courses:lesson_detail' lesson.pk %}" class="list-group-item list-group-item-action px-0 d-flex align-items-center gap-2">
             <span class="lesson-order" style="width:1.7rem;height:1.7rem;font-size:0.8rem;">{{ forloop.counter }}</span>
             <span class="flex-grow-1">{{ lesson.title }}</span>
-            {% if unit.complete %}<span class="badge badge-soft done"><i class="bi bi-check-circle-fill"></i> ครบแล้ว</span>{% endif %}
+            {% if unit.complete %}<span class="badge badge-soft done"><i class="bi bi-check-circle-fill"></i> ครบแล้ว</span>{% elif lesson.video_kind and unit.video_done %}<span class="badge badge-soft"><i class="bi bi-check2"></i> ดูแล้ว</span>{% endif %}
           </a>
           {% endwith %}
           {% empty %}

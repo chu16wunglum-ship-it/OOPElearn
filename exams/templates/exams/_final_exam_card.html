@@ -23,9 +23,9 @@
     <ul class="mb-0 mt-2">
       {% for unit in final.units %}
       <li>
-        <a href="{% url 'courses:lesson_detail' unit.lesson.pk %}">{{ unit.lesson.course.title }}</a>:
+        <a href="{% url 'courses:lesson_detail' unit.lesson.pk %}">{{ unit.course.title }}</a>:
         {% if unit.complete %}<span class="text-success">ครบแล้ว</span>{% else %}
-          {% if not unit.video_done %}<span class="badge badge-soft">ยังดูวิดีโอไม่จบ</span>{% endif %}
+          {% if not unit.video_done %}<span class="badge badge-soft">ยังดูวิดีโอไม่จบ{% if unit.videos_total > 1 %} ({{ unit.videos_done }}/{{ unit.videos_total }}){% endif %}</span>{% endif %}
           {% if not unit.quiz_done %}<span class="badge badge-soft">ยังไม่ทำแบบทดสอบท้ายหน่วย</span>{% endif %}
           {% if not unit.boss_done %}<span class="badge badge-soft">ยังไม่ชนะด่านบอส</span>{% endif %}
         {% endif %}

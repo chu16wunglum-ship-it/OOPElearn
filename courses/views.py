@@ -24,7 +24,7 @@ from accounts.models import LoginEvent, User
 from accounts.ordering import order_students
 from exams.assessments import (
     final_posttest_state, lesson_sort_key, pretest_state, program_lessons,
-    pretest_pending,
+    pretest_pending, unit_of,
 )
 from exams.models import Attempt, Quiz
 from oopelearn.ai import ask_ai
@@ -65,7 +65,10 @@ def student_dashboard(request):
             continue
         pretest = pretest_state(request.user, lessons)
         final = final_posttest_state(request.user, teacher_id)
-        unit_by_lesson.update({u['lesson'].id: u for u in final['units']})
+        unit_by_lesson.update({
+            item['lesson'].id: dict(item, complete=unit['complete'])
+            for unit in final['units'] for item in unit['lessons']
+        })
         if pretest['available'] or final['available']:
             programs.append({'lesson': lessons[0], 'pretest': pretest, 'final': final})
     cards = [
@@ -610,11 +613,13 @@ def lesson_detail(request, pk):
         progress, _ = VideoProgress.objects.get_or_create(student=student, lesson=lesson)
         pretest = pretest_state(student, program_lessons(student, course.teacher_id))
         video_locked = pretest['pending']
+        final = final_posttest_state(student, course.teacher_id)
+        unit = next(u for u in final['units'] if u['course'].id == course.id)
+        # The end-of-unit quiz is offered on every lesson of the unit.
+        posttest_quiz = unit['quiz_lesson'].quizzes.get(kind=Quiz.Kind.POSTTEST) if unit['quiz_lesson'] else None
         if posttest_quiz:
             posttest_attempt = Attempt.objects.filter(student=student, quiz=posttest_quiz).first()
-            posttest_locked = video_locked or bool(lesson.video_kind and not progress.completed)
-        final = final_posttest_state(student, course.teacher_id)
-        unit = next((u for u in final['units'] if u['lesson'].id == lesson.id), None)
+            posttest_locked = video_locked or not unit['video_done']
 
         if invideo_quiz:
             answered_qids = set()
@@ -744,6 +749,7 @@ def update_video_progress(request, pk):
     return JsonResponse({
         'percent_watched': progress.percent_watched,
         'completed': progress.completed,
+        'unit_videos_done': unit_of(request.user, lesson)['video_done'],
     })
 
 

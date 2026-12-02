@@ -102,9 +102,9 @@ def answer_all_and_submit(page, count):
     expect(page.get_by_text(f'จาก {count} ข้อ').first).to_be_visible()
 
 
-def open_lesson(page, unit):
+def open_lesson(page, unit, part=0):
     page.goto('/courses/student/')
-    page.locator('.card-course', has_text=f'หน่วยที่ {unit} ').locator('a.list-group-item').first.click()
+    page.locator('.card-course', has_text=f'หน่วยที่ {unit} ').locator('a.list-group-item').nth(part).click()
     expect(page).to_have_url(re.compile(r'/courses/lessons/\d+/'))
 
 
@@ -196,6 +196,12 @@ def test_final_posttest_opens_after_six_units(site):
         open_lesson(site, unit)
         lesson_url = site.url
         watch_to_end(site)
+        if unit == 3:
+            # The quiz waits for the second part of the unit.
+            expect(site.locator('#posttest-start')).to_be_hidden()
+            expect(site.locator('#unitQuizModal')).to_be_hidden()
+            open_lesson(site, unit, part=1)
+            watch_to_end(site)
         site.locator('#unitQuizModal').get_by_role('link', name='ทำแบบทดสอบท้ายหน่วย').click()
         answer_all_and_submit(site, 10)
         site.goto(lesson_url)
@@ -207,7 +213,7 @@ def test_final_posttest_opens_after_six_units(site):
     answer_all_and_submit(site, 30)
     site.goto('/courses/student/')
     expect(site.get_by_test_id('final-exam-card')).to_contain_text('30/30')
-    expect(site.get_by_text('ครบแล้ว', exact=True)).to_have_count(6)
+    expect(site.get_by_text('ครบแล้ว', exact=True)).to_have_count(7)  # 6 units, 7 lessons
 
 
 @pytest.mark.skipif(os.environ.get('E2E_SKIP_CODE_RUN') == '1', reason='E2E_SKIP_CODE_RUN=1')

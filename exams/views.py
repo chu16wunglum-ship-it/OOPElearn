@@ -11,12 +11,12 @@ from django.utils import timezone
 from django.views.decorators.http import require_POST
 
 from accounts.decorators import student_required, teacher_required
-from courses.models import Course, Enrollment, Lesson, VideoProgress
+from courses.models import Course, Enrollment, Lesson
 from oopelearn.ai import ask_ai
 
 from .assessments import (
     BOSS_KINDS, PROGRAM_KINDS, boss_ready, final_posttest_state, pretest_pending, program_lessons,
-    program_quizzes, program_status, record_program_score, unit_checklist,
+    program_quizzes, program_status, record_program_score, unit_checklist, unit_of,
 )
 from .docx_import import parse_pretest_bank
 from .forms import QuestionForm
@@ -277,10 +277,8 @@ def _quizzes_to_take(student, lesson, kind):
         return program_quizzes(program_lessons(student, teacher_id), kind)
     if pretest_pending(student, teacher_id):
         raise PermissionDenied('กรุณาทำแบบทดสอบก่อนเรียนก่อน')
-    if kind == Quiz.Kind.POSTTEST and lesson.video_kind and not VideoProgress.objects.filter(
-        student=student, lesson=lesson, completed=True,
-    ).exists():
-        raise PermissionDenied('กรุณาดูวิดีโอบทเรียนนี้ให้จบก่อนทำแบบทดสอบท้ายหน่วย')
+    if kind == Quiz.Kind.POSTTEST and not unit_of(student, lesson)['video_done']:
+        raise PermissionDenied('กรุณาดูวิดีโอของหน่วยนี้ให้ครบก่อนทำแบบทดสอบท้ายหน่วย')
     return [get_object_or_404(Quiz, lesson=lesson, kind=kind)]
 
 
@@ -358,7 +356,7 @@ def attempt_result(request, pk):
     final = unit = None
     if quiz.kind == Quiz.Kind.POSTTEST:
         final = final_posttest_state(request.user, quiz.lesson.course.teacher_id)
-        unit = unit_checklist(request.user, [quiz.lesson])[0]
+        unit = unit_of(request.user, quiz.lesson)
 
     return render(request, 'exams/attempt_result.html', {
         'attempt': attempt, 'quiz': quiz, 'lesson': quiz.lesson,
@@ -428,7 +426,7 @@ def boss_battle_hub(request):
         l.course.unit_number is None, l.course.unit_number or 0, l.course.created_at, l.order,
     ))
 
-    unit_by_lesson = {u['lesson'].id: u for u in unit_checklist(student, lessons)}
+    unit_by_course = {u['course'].id: u for u in unit_checklist(student, lessons)}
     result_by_lesson = {
         r.lesson_id: r
         for r in BossBattleResult.objects.filter(student=student, lesson__in=lessons)
@@ -436,7 +434,7 @@ def boss_battle_hub(request):
 
     stages = []
     for idx, lesson in enumerate(lessons, 1):
-        unit = unit_by_lesson[lesson.id]
+        unit = unit_by_course[lesson.course_id]
         result = result_by_lesson.get(lesson.id)
         stages.append({
             'number': idx,

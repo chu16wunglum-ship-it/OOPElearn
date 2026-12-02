@@ -80,11 +80,11 @@
         {% elif unit.quiz_done and not posttest_locked %}
           <div class="small text-secondary">ครูบันทึกคะแนนหน่วยนี้ไว้แล้ว &middot; ทำออนไลน์เพิ่มได้ คะแนนที่บันทึกไว้ไม่เปลี่ยน</div>
         {% elif posttest_locked %}
-          <div class="small text-secondary" id="posttest-locked-banner">ดูวิดีโอให้ครบอย่างน้อย 90% เพื่อปลดล็อก</div>
+          <div class="small text-secondary" id="posttest-locked-banner">ดูวิดีโอให้ครบอย่างน้อย 90%{% if unit.videos_total > 1 %} ทุกตอนในหน่วยนี้ (ครบแล้ว {{ unit.videos_done }}/{{ unit.videos_total }}){% endif %} เพื่อปลดล็อก</div>
           <div class="small text-success d-none" id="posttest-unlocked-banner"><i class="bi bi-unlock"></i> ปลดล็อกแล้ว</div>
         {% endif %}
       </div>
-      <a id="posttest-start" href="{% url 'exams:quiz_take' lesson.id 'posttest' %}" class="btn btn-sm {% if posttest_attempt %}btn-outline-primary{% else %}btn-primary{% endif %}{% if posttest_locked %} d-none{% endif %}">
+      <a id="posttest-start" href="{% url 'exams:quiz_take' posttest_quiz.lesson_id 'posttest' %}" class="btn btn-sm {% if posttest_attempt %}btn-outline-primary{% else %}btn-primary{% endif %}{% if posttest_locked %} d-none{% endif %}">
         {% if posttest_attempt %}ทำอีกครั้ง{% else %}เริ่มทำแบบทดสอบ{% endif %}
       </a>
     </div>
@@ -217,7 +217,7 @@
       <div class="modal-body">ต่อไปทำแบบทดสอบท้ายหน่วย {{ posttest_quiz.question_count }} ข้อ</div>
       <div class="modal-footer border-0">
         <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">ไว้ทีหลัง</button>
-        <a href="{% url 'exams:quiz_take' lesson.id 'posttest' %}" class="btn btn-primary">ทำแบบทดสอบท้ายหน่วย</a>
+        <a href="{% url 'exams:quiz_take' posttest_quiz.lesson_id 'posttest' %}" class="btn btn-primary">ทำแบบทดสอบท้ายหน่วย</a>
       </div>
     </div>
   </div>

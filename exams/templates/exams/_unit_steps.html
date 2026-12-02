@@ -1,6 +1,6 @@
 <div class="card p-3 mb-3" data-testid="unit-steps">
   <ol class="unit-steps">
-    {% if unit.has_video %}<li class="{% if unit.video_done %}is-done{% endif %}" data-step="video"><i class="bi {% if unit.video_done %}bi-check-circle-fill{% else %}bi-play-circle{% endif %}"></i> ดูวิดีโอ</li>{% endif %}
+    {% if unit.has_video %}<li class="{% if unit.video_done %}is-done{% endif %}" data-step="video"><i class="bi {% if unit.video_done %}bi-check-circle-fill{% else %}bi-play-circle{% endif %}"></i> ดูวิดีโอ{% if unit.videos_total > 1 %} ({{ unit.videos_done }}/{{ unit.videos_total }}){% endif %}</li>{% endif %}
     {% if unit.has_quiz %}<li class="{% if unit.quiz_done %}is-done{% endif %}" data-step="quiz"><i class="bi {% if unit.quiz_done %}bi-check-circle-fill{% else %}bi-clipboard2-data{% endif %}"></i> แบบทดสอบท้ายหน่วย</li>{% endif %}
     {% if unit.has_boss %}<li class="{% if unit.boss_done %}is-done{% endif %}" data-step="boss"><i class="bi {% if unit.boss_done %}bi-check-circle-fill{% else %}bi-lightning-charge{% endif %}"></i> ปราบบอส</li>{% endif %}
   </ol>
@@ -8,7 +8,7 @@
     <div class="small text-success fw-semibold mt-2"><i class="bi bi-trophy-fill"></i> เรียนหน่วยนี้ครบแล้ว
       {% if final.next_unit %}<a class="btn btn-sm btn-primary ms-2" href="{% url 'courses:lesson_detail' final.next_unit.lesson.pk %}">ไปหน่วยถัดไป <i class="bi bi-arrow-right"></i></a>{% endif %}
     </div>
-  {% elif unit.video_done %}
+  {% elif unit.video_done or unit.next_lesson.id != lesson.id %}
     <a class="btn btn-sm btn-primary mt-2 align-self-start" href="{{ unit.next_url }}">ขั้นต่อไป: {{ unit.next_label }} <i class="bi bi-arrow-right"></i></a>
   {% endif %}
 </div>

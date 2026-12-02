@@ -106,7 +106,8 @@
           bar.setAttribute('aria-valuenow', data.percent_watched);
         }
         if (text) text.textContent = data.percent_watched + '%';
-        if (data.completed) {
+        // Units split over several lessons open the quiz after the last video.
+        if (data.unit_videos_done) {
           const lockBanner = document.getElementById('posttest-locked-banner');
           if (lockBanner) lockBanner.classList.add('d-none');
           const unlockBanner = document.getElementById('posttest-unlocked-banner');

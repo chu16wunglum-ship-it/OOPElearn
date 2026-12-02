@@ -31,6 +31,8 @@ for unit in range(1, 7):
     course = Course.objects.create(teacher=teacher, title=f'หน่วยที่ {unit} ทดสอบ', competency='อธิบายคลาสได้')
     lesson = Lesson.objects.create(course=course, title=f'บทเรียน {unit}', order=1, video_file='lesson_videos/e2e.webm')
     Enrollment.objects.create(student=student, course=course)
+    if unit == 3:  # one unit is split over two lessons
+        Lesson.objects.create(course=course, title='บทเรียน 3 ตอนที่ 2', order=2, video_file='lesson_videos/e2e.webm')
     copy_questions(write(lesson, Quiz.Kind.PRETEST, bank[unit]), Quiz.objects.create(lesson=lesson, kind=Quiz.Kind.RETEST))
     write(lesson, Quiz.Kind.POSTTEST, [
         {'text': f'คำถามท้ายหน่วย {unit} ข้อ {n}', 'choices': ['ก', 'ข', 'ค', 'ง'], 'answer_index': n % 4}

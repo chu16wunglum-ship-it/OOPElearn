@@ -196,6 +196,53 @@ class CourseFlowTests(TestCase):
         self.assertEqual(self.client.get(reverse('exams:boss_battle_play', args=[lesson.id])).status_code, 200)
 
 
+class SplitUnitTests(TestCase):
+    """A unit split over several lessons is still one unit."""
+
+    def setUp(self):
+        teacher = User.objects.create_user(username='t2', role=User.Role.TEACHER)
+        self.student = User.objects.create_user(username='s2', role=User.Role.STUDENT)
+        course = Course.objects.create(teacher=teacher, title='หน่วยที่ 3 แบ่งตอน')
+        Enrollment.objects.create(student=self.student, course=course)
+        self.parts = [
+            Lesson.objects.create(course=course, title=f'ตอนที่ {n}', order=n, video_file=f'lesson_videos/{n}.webm')
+            for n in (1, 2, 3)
+        ]
+        make_quiz(self.parts[0], 'retest', 5)
+        self.quiz = make_quiz(self.parts[0], 'posttest', 10)
+        self.client.force_login(self.student)
+        self.take = reverse('exams:quiz_take', args=[self.parts[0].id, 'posttest'])
+
+    def watch(self, lesson):
+        return self.client.post(
+            reverse('courses:update_video_progress', args=[lesson.id]),
+            {'position': 100, 'duration': 100}, content_type='application/json',
+        ).json()
+
+    def test_unit_quiz_waits_for_every_part_and_is_offered_on_each(self):
+        for part in self.parts[:2]:
+            self.assertFalse(self.watch(part)['unit_videos_done'])
+        self.assertEqual(self.client.get(self.take).status_code, 403)
+        last = reverse('courses:lesson_detail', args=[self.parts[2].id])
+        page = self.client.get(last)
+        self.assertContains(page, f'href="{self.take}"')
+        self.assertContains(page, 'ครบแล้ว 2/3')
+        self.assertTrue(self.watch(self.parts[2])['unit_videos_done'])
+        self.assertEqual(self.client.get(self.take).status_code, 200)
+
+    def test_final_card_counts_units_not_lessons(self):
+        final = self.client.get(reverse('courses:student_dashboard')).context['programs'][0]['final']
+        self.assertEqual((final['units_total'], final['units_complete']), (1, 0))
+        for part in self.parts:
+            self.watch(part)
+        answers = {f'question_{q.id}': q.choices.get(is_correct=True).id for q in self.quiz.questions.all()}
+        self.client.post(self.take, answers)
+        retest = reverse('exams:quiz_take', args=[self.parts[0].id, 'retest'])
+        self.assertEqual(self.client.get(retest).status_code, 403)
+        BossBattleResult.objects.create(student=self.student, lesson=self.parts[0], won=True)
+        self.assertEqual(self.client.get(retest).status_code, 200)
+
+
 class MediaTests(TestCase):
     def setUp(self):
         root = Path(tempfile.mkdtemp())
