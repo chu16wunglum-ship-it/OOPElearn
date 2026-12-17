@@ -69,31 +69,37 @@ def pretest_import(request):
         if target_kind not in TITLES:
             raise PermissionDenied('ประเภทแบบทดสอบไม่ถูกต้อง')
 
-        unit_number = request.POST.get('unit_number')
-        course = get_object_or_404(Course, pk=request.POST.get('course_id'), teacher=request.user)
-        lesson = course.lessons.order_by('order').first()
-        questions = bank.get(int(unit_number), [])
-
-        if not lesson:
-            messages.error(request, f'{course.title} ยังไม่มีบทเรียน กรุณาสร้างบทเรียนก่อน')
-        elif not questions:
-            messages.error(request, f'ไม่พบคำถามสำหรับหน่วยที่ {unit_number} ในไฟล์ pretest.docx')
-        elif any(q['answer_index'] is None or len(q['choices']) != 4 for q in questions):
-            messages.error(request, f'ข้อมูลคำถามหน่วยที่ {unit_number} ในไฟล์ไม่ครบถ้วน กรุณาตรวจสอบไฟล์ต้นฉบับ')
+        # The pretest/posttest is one 30-question exam: the file's questions are
+        # grouped by unit and each group is stored on that unit's first lesson.
+        imported, skipped = 0, []
+        with transaction.atomic():
+            for course in Course.objects.filter(teacher=request.user):
+                questions = bank.get(course.unit_number, []) if course.unit_number else []
+                if not questions:
+                    continue
+                lesson = course.lessons.order_by('order').first()
+                if not lesson or any(q['answer_index'] is None or len(q['choices']) != 4 for q in questions):
+                    skipped.append(course.title)
+                    continue
+                quiz, _ = Quiz.objects.get_or_create(lesson=lesson, kind=target_kind)
+                quiz.title = f'{TITLES[target_kind]} {course.title}'
+                quiz.source_file = PRETEST_DOCX_RELPATH
+                quiz.save()
+                quiz.questions.all().delete()
+                for q in questions:
+                    question = Question.objects.create(quiz=quiz, text=q['text'], order=q['num'])
+                    for idx, ctext in enumerate(q['choices']):
+                        Choice.objects.create(
+                            question=question, text=ctext, order=idx,
+                            is_correct=(idx == q['answer_index']),
+                        )
+                imported += len(questions)
+        if imported:
+            messages.success(request, f'นำเข้า{TITLES[target_kind]} {imported} ข้อแล้ว')
         else:
-            quiz, _ = Quiz.objects.get_or_create(lesson=lesson, kind=target_kind)
-            quiz.title = f'{TITLES[target_kind]} {course.title}'
-            quiz.source_file = PRETEST_DOCX_RELPATH
-            quiz.save()
-            quiz.questions.all().delete()
-            for q in questions:
-                question = Question.objects.create(quiz=quiz, text=q['text'], order=q['num'])
-                for idx, ctext in enumerate(q['choices']):
-                    Choice.objects.create(
-                        question=question, text=ctext, order=idx,
-                        is_correct=(idx == q['answer_index']),
-                    )
-            messages.success(request, f'นำเข้า{TITLES[target_kind]} {len(questions)} ข้อ สำหรับ{course.title} แล้ว')
+            messages.error(request, 'ไม่พบวิชา "หน่วยที่ N" ที่ตรงกับคำถามในไฟล์ pretest.docx')
+        if skipped:
+            messages.warning(request, 'ข้ามวิชาที่ยังไม่มีบทเรียนหรือข้อมูลคำถามไม่ครบ: ' + ', '.join(skipped))
         return redirect('exams:pretest_import')
 
     rows = []
@@ -103,19 +109,38 @@ def pretest_import(request):
     )
     for course in courses:
         lesson = course.lessons.order_by('order').first()
-        pretest_quiz = lesson.quizzes.filter(kind='pretest').first() if lesson else None
-        retest_quiz = lesson.quizzes.filter(kind='retest').first() if lesson else None
-        unit_number = course.unit_number
+        counts = {
+            kind: Question.objects.filter(quiz__lesson=lesson, quiz__kind=kind).count() if lesson else 0
+            for kind in TITLES
+        }
+        unit_quiz_lesson = (
+            Lesson.objects.filter(course=course, quizzes__kind=Quiz.Kind.POSTTEST, quizzes__questions__isnull=False)
+            .order_by('order').first()
+        )
         rows.append({
             'course': course,
             'lesson': lesson,
-            'pretest_quiz': pretest_quiz,
-            'retest_quiz': retest_quiz,
-            'available_count': len(bank.get(unit_number, [])) if unit_number else 0,
+            'pretest_count': counts['pretest'],
+            'retest_count': counts['retest'],
+            'unit_quiz_lesson': unit_quiz_lesson,
+            'unit_quiz_count': Question.objects.filter(
+                quiz__lesson__course=course, quiz__kind=Quiz.Kind.POSTTEST,
+            ).count(),
+            'available_count': len(bank.get(course.unit_number, [])) if course.unit_number else 0,
         })
+
+    lessons = [r['lesson'] for r in rows if r['lesson']]
+    pretest_questions = [
+        q for quiz in program_quizzes(lessons, Quiz.Kind.PRETEST)
+        for q in quiz.questions.prefetch_related('choices').order_by('order', 'id')
+    ]
 
     return render(request, 'exams/pretest_import.html', {
         'rows': rows, 'docx_exists': docx_exists, 'parse_error': parse_error,
+        'pretest_questions': pretest_questions,
+        'available_total': sum(len(v) for v in bank.values()),
+        'pretest_total': sum(r['pretest_count'] for r in rows),
+        'retest_total': sum(r['retest_count'] for r in rows),
     })
 
 

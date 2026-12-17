@@ -3,7 +3,7 @@
 {% block heading %}<i class="bi bi-clipboard2-check-fill"></i> นำเข้าแบบทดสอบก่อนเรียน / หลังเรียน{% endblock %}
 {% block content %}
 <a href="{% url 'courses:teacher_dashboard' %}" class="text-decoration-none small text-secondary"><i class="bi bi-arrow-left"></i> วิชาของฉัน</a>
-<p class="text-secondary mb-4 small mt-2">อ่านคำถามจาก pretest.docx แล้วนำเข้าให้แต่ละหน่วยทีละครั้ง หรือคัดลอกชุดเดียวกันไปเป็นแบบทดสอบหลังเรียนได้</p>
+<p class="text-secondary mb-4 small mt-2">แบบทดสอบก่อนเรียนและหลังเรียนเป็นชุดเดียว {{ available_total|default:30 }} ข้อ ครอบคลุมทุกหน่วย นักเรียนทำรวดเดียวทั้งชุด กดปุ่มเดียวเพื่อนำเข้าจาก pretest.docx ทั้งหมด</p>
 
 {% if not docx_exists %}
 <div class="alert alert-warning"><i class="bi bi-exclamation-triangle"></i> ไม่พบไฟล์ <code>media/pretest/pretest.docx</code> กรุณาวางไฟล์นี้ก่อนจึงจะนำเข้าได้</div>
@@ -11,77 +11,102 @@
 <div class="alert alert-danger"><i class="bi bi-exclamation-triangle"></i> {{ parse_error }}</div>
 {% endif %}
 
-<div class="d-flex flex-column gap-3">
-  {% for row in rows %}
-  <div class="card p-3">
-    <div class="d-flex align-items-center gap-3 mb-3">
-      <div class="question-number">{{ row.course.unit_number|default:'-' }}</div>
-      <div class="fw-semibold">{{ row.course.title }}</div>
-      {% if row.available_count %}
-        <span class="badge badge-soft ms-auto">มีคำถามในไฟล์ {{ row.available_count }} ข้อ</span>
-      {% else %}
-        <span class="badge badge-soft locked ms-auto">ไม่พบคำถามของหน่วยนี้ในไฟล์</span>
+<div class="card p-3 mb-4">
+  <div class="d-flex align-items-center gap-2 mb-3">
+    <div class="fw-semibold">ชุดข้อสอบในไฟล์ pretest.docx</div>
+    <span class="badge badge-soft ms-auto">{{ available_total }} ข้อ</span>
+  </div>
+  <div class="d-flex flex-column gap-2">
+    <div class="d-flex justify-content-between align-items-center gap-2 flex-wrap p-2 rounded-3" style="background:#f9f9fd;">
+      <div class="small">
+        <i class="bi bi-clipboard2-check text-primary"></i> <span class="fw-semibold">แบบทดสอบก่อนเรียน</span> &mdash;
+        {% if pretest_total %}
+          <span class="badge badge-soft done"><i class="bi bi-check-circle"></i> มีอยู่แล้ว {{ pretest_total }} ข้อ</span>
+        {% else %}
+          <span class="badge badge-soft">ยังไม่มี</span>
+        {% endif %}
+      </div>
+      {% if available_total %}
+      <form method="post">
+        {% csrf_token %}
+        <input type="hidden" name="target_kind" value="pretest">
+        <button type="submit" class="btn btn-primary btn-sm">
+          <i class="bi bi-upload"></i> {% if pretest_total %}นำเข้าใหม่{% else %}นำเข้า{% endif %} {{ available_total }} ข้อ
+        </button>
+      </form>
       {% endif %}
     </div>
-
-    <div class="d-flex flex-column gap-2">
-      <div class="d-flex justify-content-between align-items-center gap-2 flex-wrap p-2 rounded-3" style="background:#f9f9fd;">
-        <div class="small">
-          <i class="bi bi-clipboard2-check text-primary"></i> <span class="fw-semibold">แบบทดสอบก่อนเรียน</span> &mdash;
-          {% if row.pretest_quiz %}
-            <span class="badge badge-soft done"><i class="bi bi-check-circle"></i> มีอยู่แล้ว {{ row.pretest_quiz.question_count }} ข้อ</span>
-          {% else %}
-            <span class="badge badge-soft">ยังไม่มี</span>
-          {% endif %}
-        </div>
-        <div class="d-flex gap-2">
-          {% if row.pretest_quiz %}
-          <a href="{% url 'exams:quiz_manage' row.lesson.id 'pretest' %}" class="btn btn-outline-secondary btn-sm">ดูคำถาม</a>
-          {% endif %}
-          {% if row.available_count and row.lesson %}
-          <form method="post">
-            {% csrf_token %}
-            <input type="hidden" name="target_kind" value="pretest">
-            <input type="hidden" name="unit_number" value="{{ row.course.unit_number }}">
-            <input type="hidden" name="course_id" value="{{ row.course.id }}">
-            <button type="submit" class="btn btn-primary btn-sm">
-              <i class="bi bi-upload"></i> {% if row.pretest_quiz %}นำเข้าใหม่{% else %}นำเข้า{% endif %}
-            </button>
-          </form>
-          {% endif %}
-        </div>
+    <div class="d-flex justify-content-between align-items-center gap-2 flex-wrap p-2 rounded-3" style="background:#f9f9fd;">
+      <div class="small">
+        <i class="bi bi-clipboard2-data text-primary"></i> <span class="fw-semibold">แบบทดสอบหลังเรียน</span> &mdash;
+        {% if retest_total %}
+          <span class="badge badge-soft done"><i class="bi bi-check-circle"></i> มีอยู่แล้ว {{ retest_total }} ข้อ</span>
+        {% else %}
+          <span class="badge badge-soft">ยังไม่มี</span>
+        {% endif %}
       </div>
-
-      <div class="d-flex justify-content-between align-items-center gap-2 flex-wrap p-2 rounded-3" style="background:#f9f9fd;">
-        <div class="small">
-          <i class="bi bi-clipboard2-data text-primary"></i> <span class="fw-semibold">แบบทดสอบหลังเรียน</span> &mdash;
-          {% if row.retest_quiz %}
-            <span class="badge badge-soft done"><i class="bi bi-check-circle"></i> มีอยู่แล้ว {{ row.retest_quiz.question_count }} ข้อ</span>
-          {% else %}
-            <span class="badge badge-soft">ยังไม่มี</span>
-          {% endif %}
-        </div>
-        <div class="d-flex gap-2">
-          {% if row.retest_quiz %}
-          <a href="{% url 'exams:quiz_manage' row.lesson.id 'retest' %}" class="btn btn-outline-secondary btn-sm">ดูคำถาม</a>
-          {% endif %}
-          {% if row.available_count and row.lesson %}
-          <form method="post">
-            {% csrf_token %}
-            <input type="hidden" name="target_kind" value="retest">
-            <input type="hidden" name="unit_number" value="{{ row.course.unit_number }}">
-            <input type="hidden" name="course_id" value="{{ row.course.id }}">
-            <button type="submit" class="btn btn-outline-primary btn-sm">
-              <i class="bi bi-files"></i> {% if row.retest_quiz %}คัดลอกใหม่{% else %}คัดลอกจากก่อนเรียน{% endif %}
-            </button>
-          </form>
-          {% endif %}
-        </div>
-      </div>
+      {% if available_total %}
+      <form method="post">
+        {% csrf_token %}
+        <input type="hidden" name="target_kind" value="retest">
+        <button type="submit" class="btn btn-outline-primary btn-sm">
+          <i class="bi bi-files"></i> {% if retest_total %}คัดลอกใหม่{% else %}คัดลอกจากก่อนเรียน{% endif %} {{ available_total }} ข้อ
+        </button>
+      </form>
+      {% endif %}
     </div>
   </div>
-  {% empty %}
-  <div class="card p-4 text-center text-secondary">คุณยังไม่มีรายวิชา</div>
-  {% endfor %}
 </div>
+
+<div class="card p-3 mb-4">
+  <div class="d-flex align-items-center gap-2 mb-1">
+    <div class="fw-semibold">แบบทดสอบบทที่ 1–6 (แบบทดสอบท้ายหน่วย)</div>
+  </div>
+  <p class="text-secondary small mb-3">นักเรียนทำหลังดูวิดีโอของแต่ละบทจบ แยกจากชุดก่อนเรียน/หลังเรียน 30 ข้อ</p>
+  <div class="d-flex flex-column gap-2">
+    {% for row in rows %}
+    <div class="d-flex justify-content-between align-items-center gap-2 flex-wrap p-2 rounded-3" style="background:#f9f9fd;">
+      <div class="small">
+        <span class="fw-semibold">{{ row.course.title }}</span> &mdash;
+        {% if row.unit_quiz_count %}
+          <span class="badge badge-soft done"><i class="bi bi-check-circle"></i> {{ row.unit_quiz_count }} ข้อ</span>
+        {% else %}
+          <span class="badge badge-soft">ยังไม่มี</span>
+        {% endif %}
+      </div>
+      {% if row.unit_quiz_lesson %}
+      <a href="{% url 'exams:quiz_manage' row.unit_quiz_lesson.id 'posttest' %}" class="btn btn-outline-secondary btn-sm">ดูคำถาม</a>
+      {% elif row.lesson %}
+      <a href="{% url 'exams:quiz_manage' row.lesson.id 'posttest' %}" class="btn btn-outline-primary btn-sm">เพิ่มคำถาม</a>
+      {% endif %}
+    </div>
+    {% empty %}
+    <div class="text-secondary small">คุณยังไม่มีรายวิชา</div>
+    {% endfor %}
+  </div>
+</div>
+
+<div class="fw-semibold mb-2">คำถามก่อนเรียน/หลังเรียนทั้งชุด ({{ pretest_questions|length }} ข้อ)</div>
+{% if pretest_questions %}
+<div class="card p-3">
+  <ol class="mb-0 ps-4 d-flex flex-column gap-3">
+    {% for q in pretest_questions %}
+    <li>
+      <div class="fw-semibold small">{{ q.text }}</div>
+      <ul class="list-unstyled small mb-0 mt-1">
+        {% for c in q.choices.all %}
+        <li class="{% if c.is_correct %}text-success fw-semibold{% else %}text-secondary{% endif %}">
+          {% if c.is_correct %}<i class="bi bi-check-circle-fill"></i>{% else %}<i class="bi bi-circle"></i>{% endif %} {{ c.text }}
+        </li>
+        {% endfor %}
+      </ul>
+    </li>
+    {% endfor %}
+  </ol>
+</div>
+{% elif not rows %}
+<div class="card p-4 text-center text-secondary">คุณยังไม่มีรายวิชา</div>
+{% else %}
+<div class="card p-4 text-center text-secondary">ยังไม่มีคำถาม กดปุ่มนำเข้าด้านบน</div>
+{% endif %}
 {% endblock %}

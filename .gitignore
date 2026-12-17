@@ -23,3 +23,7 @@ test-results/
 # Private working data (scores, source documents, database dumps)
 data-web/
 *.bak
+
+# Local virtualenv and raw course data (contains student scores)
+.venv/
+data_web/
